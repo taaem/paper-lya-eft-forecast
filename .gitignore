@@ -1,0 +1,6 @@
+data/DESI-DR1-QMLE/desi_y1_baseline_p1d_sb1subt_qmle_power_estimate_contcorr_v3.fits
+data/DESI-DR1-QMLE/desi_y1_snr3_p1d_sb1subt_qmle_power_estimate_contcorr_v3.fits
+data/SHERWOOD/*
+!data/SHERWOOD/README.md
+external/planck-chains/*
+!external/planck-chains/README.md
