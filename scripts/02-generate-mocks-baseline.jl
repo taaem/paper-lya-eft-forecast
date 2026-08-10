@@ -233,7 +233,7 @@ let
     )
     linkxaxes!(ax1, ax3)
 
-    ax4 = Makie.Axis(f[2, 2]; title = "SiII-SiII (additive)")
+    ax4 = Makie.Axis(f[2, 2]; title = "SiII-SiII (additive)", ylabel = L"\left[\mathrm{km}\,\mathrm{s}^{-1}\right]")
     lines!(
         ax4, qs, last.(
             LyαTopEFT.metal_correction.(
@@ -360,6 +360,6 @@ let
         end
     end
     Colorbar(f[1, 2], hm, label = "Correlation")
-    save(joinpath(resultdir, "02-corr-mock-test.pdf"), f; backend = CairoMakie, pt_per_unit = 1)
+    save(joinpath(resultdir, "02-corr-mock.pdf"), f; backend = CairoMakie, pt_per_unit = 1)
     f
 end
