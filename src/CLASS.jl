@@ -45,7 +45,6 @@ Arguments
 
 Optional Arguments
 - `z::T=0.0`: redshift where the power spectrum is evaluated
-- `set_default::Bool=true`: whether to use default CLASS settings
 
 Returns
 - `ps::Function`: interpolated linear power spectrum function
@@ -164,11 +163,11 @@ function get_velocity_conversion(zs; cl, unit_h = true)
     end
 end
 
-function get_matter_transfer_square(ks, Aₛ, nₛ, αₛ = 0.0; cl, k_pivot = K_S_PIVOT)
+function get_matter_transfer_square(ks, Aₛ, nₛ, αₛ = 0.0, βₛ = 0.0; cl, k_pivot = K_S_PIVOT)
     ps_grid = ps_CLASS(ks; cl = cl)
 
     # Calculate analytic expression
-    ps_analytic = Aₛ .* (ks ./ k_pivot) .^ (nₛ .- 1 .+ 0.5 .* αₛ * log.(ks ./ k_pivot)) .* 2 .* π .^ 2 ./ ks .^ 3
+    ps_analytic = Aₛ .* (ks ./ k_pivot) .^ (nₛ .- 1 .+ 0.5 .* αₛ * log.(ks ./ k_pivot) .+ 1 ./ 6 .* βₛ * log.(ks ./ k_pivot) .^ 2) .* 2 .* π .^ 2 ./ ks .^ 3
 
     # get transfer function square
     transfer_square = exp.(ps_grid._itp.u) ./ ps_analytic

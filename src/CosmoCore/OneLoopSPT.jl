@@ -723,7 +723,7 @@ function CommonSolve.solve(prob::OneLoopBatchProblem{T}; kwargs...) where {T}
     mask = [hampel_filter_mask(result[i_ps, i_mod, :]; window = 3, threshold = 2.0) for i_ps in 1:n_ps, i_mod in 1:n_mod]
     total_bad = sum(sum(.~mask[i_ps, i_mod]) for i_ps in 1:n_ps for i_mod in 1:n_mod)
     @debug "$total_bad failed integrations"
-    total_bad / n_k > 0.1 && @warn "[DarkCosmo.OneLoopSPT] $total_bad ($(round(total_bad / n_k * 100; sigdigits = 3))%) failed integrations; consider tightening the tolerances/increase the grid points."
+    total_bad / n_k > 0.1 && @warn "[OneLoopSPT] $total_bad ($(round(total_bad / n_k * 100; sigdigits = 3))%) failed integrations; consider tightening the tolerances/increase the grid points."
 
     # Create interpolations over k for each (ps_func, model) combination
     itps = [

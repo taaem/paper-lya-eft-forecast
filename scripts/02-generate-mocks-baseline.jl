@@ -1,39 +1,14 @@
 # %% Setup
 include("00-setup.jl")
-zs = [2.6, 2.8, 3.0, 3.2, 3.4, 3.6, 3.8, 4.0, 4.2]
-
-# %% Generate linear PS
-@info "Calculating linear PS..."
-cl = CLASS.get_classy().Class()
-cl.set(
-    merge(
-        CLASS.get_default_CLASS_settings(1.0e4, [0.0]), Dict(
-            "omega_cdm" => ωCDM,
-            "omega_b" => ωb,
-            "h" => h,
-            "A_s" => Aₛ,
-            "n_s" => nₛ,
-        )
-    )
-)
-cl.compute()
-
-velocity_conversion = CLASS.get_velocity_conversion(zs, cl = cl)
-D₊s = CLASS.growth_CLASS(zs, cl = cl)
-pslin = CLASS.load_or_generate_ps(resultdir, cl = cl)
-@info "Linear PS calculated"
 
 # %% Setup the mocks
 @info "Calculating the ΛCDM mock..."
-# Cuts in velocity space
-q_min = 1.0e-3
-q_max = 2.8e-2
 
 # This interpolates the best-fit DESI values from
 # arXiv:2601.21432 [astro-ph.CO]
 # to the middle of the redshift range defined by z
 z_0, z_1 = 2.2, 4.2
-z_avg = (last(zs) - first(zs)) / 2 + first(zs)
+z_avg = mean(zs)
 function interpolate_hcd_param(f_0, f_1, z)
     t = (z - z_0) / (z_1 - z_0)
     return exp(log(f_0) + t * (log(f_1) - log(f_0)))  # log-linear
@@ -70,16 +45,17 @@ function save_mock(filename, data, params, params_bias, params_metals, params_hc
 end
 
 # %% Setup truth
-bias_nt = (; α_β = -1.8, γ_β = -3.8, α_F = 0.015, γ_F = 7.5, α_ct = -200.0, γ_ct = -3.5)
+# Sherwood/DESI based
+bias_nt = (; α_β = -2.0, γ_β = -1.7, α_F = 0.022, γ_F = 6.0, α_ct = 25, γ_ct = 5.0)
 metals_nt = METALS_BESTFIT
 hcd_nt = HCD_BESTFIT
+nuissance_log_nt = to_log_params(merge(metals_nt, hcd_nt))
 
 nuissance = LyαTopEFT.NuissanceParameters(; metals_nt..., hcd_nt...)
 bias = LyαTopEFT.BiasParameters(; bias_nt...)
 
 # Load DESI for the covariance
 data_desi = load_data(:DESI, zs, datadir = datadir, k_cuts = (q_min, q_max))
-F_bar = F_bar_desi[in.(F_bar_desi.z, Ref(zs)), :F_bar]
 
 # Calculate the mock prediction
 ps1d_raw = LyαTopEFT.solve_oneloop_and_project(pslin, D₊s, velocity_conversion, zs);
@@ -91,49 +67,164 @@ data_mock = (; zs = zs, qs = data_desi.qs, P = ps1d_mock, P_vec = vec(ps1d_mock)
 save_mock("mock_lcdm", data_mock, nothing, bias_nt, metals_nt, hcd_nt)
 @info "Mock data saved"
 
+# %% Calculate illustrative fits for the plot
+qs = stack(collect(logrange(extrema(data_mock.qs[:, i])..., 1000) for i in eachindex(zs)))
+# EFT-only
+ps1d_eft = let
+    _mle = maximum_likelihood(
+        LyαTopEFT.model_1d(ps1d_raw, data_mock; fit_LyaSiIII = false, fit_LyaSiII = false, fit_SiII_SiII = false, fit_hcd = false, F_bar = F_bar),
+        LBFGS();
+        initial_params = InitFromParams((; bias = bias_nt)), maxiters = 20_000
+    )
+
+    save_mode_diagnostic(
+        "02-eft-only-best-fit.txt", _mle, ps1d_raw, data_mock;
+        description = "Best fit summary for EFT only", include_nuissance = false, F_bar = F_bar
+    )
+
+    LyαTopEFT.ps1d_eft(
+        Float64, qs, zs, ps1d_raw; F_bar = F_bar,
+        bias_params = LyαTopEFT.BiasParameters(NamedTuple(_mle.params[@varname(bias)]))
+    )
+end
+# Full model
+ps1d_full = let
+    _mle = maximum_likelihood(
+        LyαTopEFT.model_1d(ps1d_raw, data_mock; F_bar = F_bar),
+        LBFGS();
+        initial_params = InitFromParams((; bias = bias_nt, nuissance = nuissance_log_nt))
+    )
+
+    save_mode_diagnostic(
+        "02-full-best-fit.txt", _mle, ps1d_raw, data_mock;
+        description = "Best fit summary for the full model", include_nuissance = true, F_bar = F_bar
+    )
+
+    LyαTopEFT.ps1d_eft(
+        Float64, qs, zs, ps1d_raw; F_bar = F_bar,
+        bias_params = LyαTopEFT.BiasParameters(NamedTuple(_mle.params[@varname(bias)])),
+        nuissance_params = LyαTopEFT.NuissanceParameters(NamedTuple(_mle.params[@varname(nuissance)])),
+    )
+end
+
+# # EFT-only (suppression model)
+# α = 1.0
+# δ = 0.7
+# pslin_mod = LogSpline(LyαTopEFT.pslin_αβγδ.(Ref(pslin), kslin, α, β, γ, δ), kslin; extrapolation = ExtrapolationType.Extension)
+# ps1d_mod_raw = LyαTopEFT.solve_oneloop_and_project(pslin_mod, D₊s, velocity_conversion, zs)
+# ps1d_eft_αδ = let
+#     _mle = maximum_likelihood(
+#         LyαTopEFT.model_1d(ps1d_mod_raw, data_mock; fit_LyaSiIII = false, fit_LyaSiII = false, fit_SiII_SiII = false, fit_hcd = false, F_bar = F_bar),
+#         LBFGS();
+#         initial_params = InitFromParams((; bias = bias_nt))
+#     )
+
+#     save_mode_diagnostic(
+#         "02-eft-suppression-best-fit.txt", _mle, ps1d_mod_raw, data_mock;
+#         description = "Best fit summary for EFT only with α = $α and δ = $δ", include_nuissance = false, F_bar = F_bar
+#     )
+
+#     LyαTopEFT.ps1d_eft(
+#         Float64, qs, zs, ps1d_mod_raw; F_bar = F_bar,
+#         bias_params = LyαTopEFT.BiasParameters((NamedTuple(_mle.params[@varname(bias)])...))
+#     )
+# end
+# # Full model (suppression model)
+# ps1d_full_αδ = let
+#     _mle = maximum_likelihood(
+#         LyαTopEFT.model_1d(ps1d_mod_raw, data_mock; F_bar = F_bar),
+#         LBFGS();
+#         initial_params = InitFromParams((; bias = bias_nt, nuissance = merge(metals_nt, hcd_nt)))
+#     )
+
+#     save_mode_diagnostic(
+#         "02-full-suppression-best-fit.txt", _mle, ps1d_mod_raw, data_mock;
+#         description = "Best fit summary for the full model with α = $α and δ = $δ", include_nuissance = true, F_bar = F_bar
+#     )
+
+#     LyαTopEFT.ps1d_eft(
+#         Float64, qs, zs, ps1d_mod_raw; F_bar = F_bar,
+#         bias_params = LyαTopEFT.BiasParameters((NamedTuple(_mle.params[@varname(bias)])...)),
+#         nuissance_params = LyαTopEFT.NuissanceParameters((NamedTuple(_mle.params[@varname(nuissance)])...)),
+#     )
+# end
+
 # %% Plot of the mock 1D power spectrum
 @info "Generating plots..."
 let
-    f = Figure(size = (440, 280); fontsize = 11, palette = (color = Makie.categorical_colors(:seaborn_colorblind, 10),))
-    ax = Makie.Axis(
+    f = Figure(size = (440, 250); fontsize = 11, palette = (color = cgrad(:batlow, length(zs); categorical = true),), linewidth = 1.0)
+    ax1 = Makie.Axis(
         f[1, 1];
         yscale = log10,
         xlabel = L"k \quad \left[\mathrm{s}\,\mathrm{km}^{-1}\right]",
         ylabel = L"k \; P_{\mathrm{1D}}(k)",
-        limits = ((0.0, 0.03), (1.0e-2, 1.0e0)),
+        limits = ((0.0, 0.03), (3.0e-2, 1.0e0)),
         yticks = [1.0e-2, 1.0e-1, 1.0e0],
         yminorticksvisible = true, yminorgridvisible = true,
-        yminorticks = IntervalsBetween(9)
+        yminorticks = IntervalsBetween(9),
     )
-    for (i_z, z) in Iterators.reverse(enumerate(zs))
-        errorbars!(
-            data_mock.qs[:, i_z],
-            data_mock.qs[:, i_z] .* data_mock.P[:, i_z],
-            data_mock.qs[:, i_z] .* data_mock.σ[:, i_z],
-            whiskerwidth = 3,
-            linewidth = 0.5,
-            color = :black
+
+    map(Iterators.reverse(enumerate(zs))) do (i_z, z)
+        # First plot
+        lines!(
+            ax1,
+            qs[:, i_z],
+            qs[:, i_z] .* ps1d_full[:, i_z];
+            color = Cycled(i_z),
         )
+        lines!(
+            ax1,
+            qs[:, i_z],
+            qs[:, i_z] .* ps1d_eft[:, i_z];
+            color = Cycled(i_z),
+            linestyle = :dot
+        )
+        # errorbars!(
+        #     ax1,
+        #     data_mock.qs[:, i_z],
+        #     data_mock.qs[:, i_z] .* data_mock.P[:, i_z],
+        #     data_mock.qs[:, i_z] .* data_mock.σ[:, i_z],
+        #     whiskerwidth = 3,
+        #     linewidth = 0.5,
+        #     color = :black
+        # )
         scatter!(
+            ax1,
             data_mock.qs[:, i_z],
             data_mock.qs[:, i_z] .* data_mock.P[:, i_z],
             color = Cycled(i_z),
             strokecolor = :black,
-            strokewidth = 0.5,
-            markersize = 5,
-            label = "z = $z"
+            strokewidth = 0.2,
+            markersize = 3,
         )
     end
-    Legend(f[1, 2], ax, framevisible = true)
+
+    axislegend(
+        ax1,
+        [
+            [MarkerElement(marker = :circle, color = Cycled(i_z), strokecolor = :black, strokewidth = 0.5) for (i_z, z) in Iterators.reverse(enumerate(zs))]...,
+            LineElement(), LineElement(linestyle = :dot),
+        ],
+        [[L"z = %$(string(z))" for z in reverse(zs)]..., "Full model", "EFT only"];
+        # ["Redshifts", "Lines"];
+        rowgap = 0, nbanks = 2, position = :rb, titlesize = 9, labelsize = 9, orientation = :horizontal
+    )
+    # colgap!(f.layout, 5)
+
     save("$resultdir/02-mock-ps1d.pdf", f; backend = CairoMakie, pt_per_unit = 1.0)
+    f
 end
 
 # %% Diagnostic plots of the contaminants
 let
     i_z1 = 3 # z = 3
-    i_z2 = 8 # z = 4
+    i_z2 = 6 # z = 3.6
     z1 = zs[i_z1]
     z2 = zs[i_z2]
+    colors = cgrad(:batlow, length(zs); categorical = true)
+    c1 = colors[i_z1]
+    c2 = colors[i_z2]
+    c3 = :black
 
     qs = range(0.001, 0.04, length = 1000)
 
@@ -152,7 +243,7 @@ let
                 ),
                 F_bar = F_bar1
             )
-        )[:, 1]; label = L"z = %$z1"
+        )[:, 1]; label = L"z = %$z1", color = c1
     )
     lines!(
         ax1, qs, first.(
@@ -163,10 +254,10 @@ let
                 ),
                 F_bar = F_bar2
             )
-        )[:, 1]; label = L"z = %$z2", color = Cycled(6)
+        )[:, 1]; label = L"z = %$z2", color = c2
     )
-    vlines!(ax1, metals_nt.k_SiIII; linewidth = 1, linestyle = :dot, color = Cycled(3))
-    axislegend(ax1, [LineElement(color = Cycled(3), linestyle = :dot, linewidth = 1)], [L"k_{\text{SiIII}}"]; padding = (3, 3, 0, 0))
+    vlines!(ax1, metals_nt.k_SiIII; linewidth = 1, linestyle = :dot, color = c3)
+    axislegend(ax1, [LineElement(color = c3, linestyle = :dot, linewidth = 1)], [L"k_{\text{SiIII}}"]; padding = (3, 3, 0, 0))
 
     ax2 = Makie.Axis(f[1, 2]; title = "Lyα-SiII")
     lines!(
@@ -180,7 +271,7 @@ let
                 ),
                 F_bar = F_bar1
             )
-        )[:, 1]; label = L"z = %$z1"
+        )[:, 1]; label = L"z = %$z1", color = c1
     )
     lines!(
         ax2, qs, first.(
@@ -193,10 +284,10 @@ let
                 ),
                 F_bar = F_bar2
             )
-        )[:, 1]; label = L"z = %$z2", color = Cycled(6)
+        )[:, 1]; label = L"z = %$z2", color = c2
     )
-    vlines!(ax2, metals_nt.k_SiII; linewidth = 1, linestyle = :dot, color = Cycled(3))
-    axislegend(ax2, [LineElement(color = Cycled(3), linestyle = :dot, linewidth = 1)], [L"k_{\text{SiII}}"]; padding = (3, 3, 0, 0))
+    vlines!(ax2, metals_nt.k_SiII; linewidth = 1, linestyle = :dot, color = c3)
+    axislegend(ax2, [LineElement(color = c3, linestyle = :dot, linewidth = 1)], [L"k_{\text{SiII}}"]; padding = (3, 3, 0, 0))
     linkyaxes!(ax1, ax2)
 
     ax3 = Makie.Axis(f[2, 1]; title = "SiII-SiIII")
@@ -214,7 +305,7 @@ let
             )
         )[:, 1] .-
             (metals_nt.f_SiIII / (1 - F_bar1))^2 .- (0.34 * metals_nt.f_SiII / (1 - F_bar1))^2,
-        label = L"z = %$z1"
+        label = L"z = %$z1", color = c1
     )
     lines!(
         ax3, qs, first.(
@@ -229,7 +320,7 @@ let
             )
         )[:, 1] .-
             (metals_nt.f_SiIII / (1 - F_bar2))^2 .- (0.34 * metals_nt.f_SiII / (1 - F_bar2))^2,
-        label = L"z = %$z2", color = Cycled(6)
+        label = L"z = %$z2", color = c2
     )
     linkxaxes!(ax1, ax3)
 
@@ -243,7 +334,7 @@ let
                 ),
                 F_bar = F_bar1
             )
-        )[:, 1], label = L"z = %$z1"
+        )[:, 1], label = L"z = %$z1", color = c1
     )
     lines!(
         ax4, qs, last.(
@@ -254,17 +345,17 @@ let
                 ),
                 F_bar = F_bar2
             )
-        )[:, 1], label = L"z = %$z2", color = Cycled(6)
+        )[:, 1], label = L"z = %$z2", color = c2
     )
-    vlines!(ax4, metals_nt.k_SiII_SiII; linewidth = 1, linestyle = :dot, color = Cycled(3))
-    axislegend(ax4, [LineElement(color = Cycled(3), linestyle = :dot, linewidth = 1)], [L"k_{\text{SiII-SiII}}"]; padding = (3, 3, 0, 0))
+    vlines!(ax4, metals_nt.k_SiII_SiII; linewidth = 1, linestyle = :dot, color = c3)
+    axislegend(ax4, [LineElement(color = c3, linestyle = :dot, linewidth = 1)], [L"k_{\text{SiII-SiII}}"]; padding = (3, 3, 0, 0))
     linkxaxes!(ax2, ax4)
 
     ax5 = Makie.Axis(f[3, 1:2]; title = "HCD")
     lines!(
         ax5, qs, LyαTopEFT.hcd_correction.(
             qs, z1; params = nuissance
-        )[:, 1], label = L"z = %$z1"
+        )[:, 1], label = L"z = %$z1", color = c1
     )
     linestyles = [:dot, :dash, :dashdot, :dashdotdot]
     hcds = [:f_HCD_LLS, :f_HCD_subDLA, :f_HCD_smallDLA, :f_HCD_largeDLA]
@@ -272,7 +363,7 @@ let
         lines!(
             ax5, qs, LyαTopEFT.hcd_correction.(
                 qs, z1; params = LyαTopEFT.NuissanceParameters{Float64}(; sym => getproperty(nuissance, sym))
-            )[:, 1], color = (Makie.wong_colors()[1], 0.5), linestyle = linestyles[i], linewidth = 1
+            )[:, 1], color = c1, alpha = 0.5, linestyle = linestyles[i], linewidth = 1
         )
     end
     lines!(
@@ -280,7 +371,7 @@ let
             LyαTopEFT.hcd_correction.(
                 qs, z2; params = nuissance
             )
-        )[:, 1], label = L"z = %$z2", color = Cycled(6)
+        )[:, 1], label = L"z = %$z2", color = c2
     )
     # for (i, sym) in enumerate(hcds)
     #     lines!(
@@ -291,7 +382,7 @@ let
     # end
     axislegend(
         ax5,
-        [LineElement(color = (Makie.wong_colors()[1], 0.5), linestyle = linestyles[i], linewidth = 1) for i in 1:4],
+        [LineElement(color = c1, alpha = 0.5, linestyle = linestyles[i], linewidth = 1) for i in 1:4],
         [LyαTopEFT.getprettylabel(sym) for sym in hcds];
         padding = (3, 3, 0, 0), rowgap = 0
     )
@@ -313,13 +404,14 @@ end
 # %% Baseline correlation matrix
 @info "Computing FIM for mock data..."
 
-m_mock = LyαTopEFT.model_1d(ps1d_raw, data_mock; F_bar)
+_data_mock = gaussian_analysis ? merge(data_mock, (; Σ = Diagonal(vec(data_mock.σ) .^ 2))) : data_mock
+m_mock = LyαTopEFT.model_1d(ps1d_raw, _data_mock; F_bar)
 params_nt = (;
-    nuissance = merge(metals_nt, hcd_nt),
+    nuissance = nuissance_log_nt,
     bias = bias_nt,
 )
 
-FIM_mock, C_mock, σ_mock, corr_mock = fisher_computation(m_mock, params_nt, "mock")
+FIM_mock, C_mock, σ_mock, corr_mock = fisher_computation(m_mock, params_nt, "mock-gaussian=$(gaussian_analysis)")
 @info "FIM computed"
 
 # %% Plot correlation matrix
@@ -341,7 +433,7 @@ let
     hm = heatmap!(
         ax,
         reverse(corr_mask, dims = 1)',
-        colormap = :vik, # Closest color to the vermillion <-> blue palette
+        colormap = :vik,
         colorrange = (-1, 1),
         nan_color = :white
     )
@@ -354,12 +446,12 @@ let
                     text = string(round(corr_mock[j, i], digits = 2)),
                     align = (:center, :center),
                     fontsize = 7,
-                    color = :white,
+                    color = :white #abs(corr_mock[j, i]) >= 0.5 ? :white : :black,
                 )
             end
         end
     end
     Colorbar(f[1, 2], hm, label = "Correlation")
-    save(joinpath(resultdir, "02-corr-mock.pdf"), f; backend = CairoMakie, pt_per_unit = 1)
+    save(joinpath(resultdir, "02-corr-mock-gaussian=$(gaussian_analysis).pdf"), f; backend = CairoMakie, pt_per_unit = 1)
     f
 end

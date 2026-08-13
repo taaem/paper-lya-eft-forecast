@@ -161,34 +161,64 @@ function getprettylabel(param::Symbol)
         return L"\gamma_{\text{ct}}"
     elseif param == :f_SiIII
         return L"f_{\text{SiIII}}"
+    elseif param == :log_f_SiIII
+        return L"\log f_{\text{SiIII}}"
     elseif param == :f_SiII
         return L"f_{\text{SiII}}"
+    elseif param == :log_f_SiII
+        return L"\log f_{\text{SiII}}"
     elseif param == :f_SiII_SiII
         return L"f_{\text{SiII-SiII}}"
+    elseif param == :log_f_SiII_SiII
+        return L"\log f_{\text{SiII-SiII}}"
     elseif param == :r_SiIIa
         return L"r_{\text{SiIIa}}"
+    elseif param == :log_r_SiIIa
+        return L"\log r_{\text{SiIIa}}"
     elseif param == :r_SiII_SiIII
         return L"r_{\text{SiII-SiIII}}"
+    elseif param == :log_r_SiII_SiIII
+        return L"\log r_{\text{SiII-SiIII}}"
     elseif param == :k_SiIII
         return L"k_{\text{SiIII}}"
+    elseif param == :log_k_SiIII
+        return L"\log k_{\text{SiIII}}"
     elseif param == :k_SiII
         return L"k_{\text{SiII}}"
+    elseif param == :log_k_SiII
+        return L"\log k_{\text{SiII}}"
     elseif param == :k_SiII_SiII
         return L"k_{\text{SiII-SiII}}"
+    elseif param == :log_k_SiII_SiII
+        return L"\log k_{\text{SiII-SiII}}"
+    elseif param == :R_SiII_SiIII
+        return L"R_{\text{SiII-SiIII}}"
+    elseif param == :c_SiII_SiII
+        return L"c_{\text{SiII-SiIII}}"
     elseif param == :f_HCD_LLS
         return L"f^{\text{HCD}}_{\text{LLS}}"
+    elseif param == :log_f_HCD_LLS
+        return L"\log f^{\text{HCD}}_{\text{LLS}}"
     elseif param == :f_HCD_subDLA
         return L"f^{\text{HCD}}_{\text{subDLA}}"
+    elseif param == :log_f_HCD_subDLA
+        return L"\log f^{\text{HCD}}_{\text{subDLA}}"
     elseif param == :f_HCD_smallDLA
         return L"f^{\text{HCD}}_{\text{smallDLA}}"
+    elseif param == :log_f_HCD_smallDLA
+        return L"\log f^{\text{HCD}}_{\text{smallDLA}}"
     elseif param == :f_HCD_largeDLA
         return L"f^{\text{HCD}}_{\text{largeDLA}}"
+    elseif param == :log_f_HCD_largeDLA
+        return L"\log f^{\text{HCD}}_{\text{largeDLA}}"
     elseif param == :Aₛ1e9
         return L"A_{\mathrm{s}} \cdot 10^9"
     elseif param == :nₛ
         return L"n_{\mathrm{s}}"
     elseif param == :αₛ
         return L"\alpha_{\mathrm{s}}"
+    elseif param == :βₛ
+        return L"\beta_{\mathrm{s}}"
     elseif param == :δΔ2star
         return L"\Delta\left(\Delta^2_{\star}\right)"
     elseif param == :δnstar
@@ -376,46 +406,132 @@ function ps1d_eft(
     return ps1d_eft!(out, ks, zs, integrals; kwargs...)
 end
 
+function default_prior_bias()
+    return (;
+        α_β = Uniform(-10.0, 10.0),
+        γ_β = Uniform(-10.0, 10.0),
+        α_F = Uniform(1.0e-3, 1.0e3),
+        γ_F = Uniform(-10.0, 10.0),
+        α_ct = Uniform(-500.0, 500.0),
+        γ_ct = Uniform(-100.0, 100.0),
+    )
+end
+
 # Priors for the EFT model
-@model function prior_bias()
-    α_β ~ Uniform(-10.0, 10.0)
-    γ_β ~ Uniform(-10.0, 10.0)
-    α_F ~ LogUniform(1.0e-3, 1.0e3)
-    γ_F ~ Uniform(-10.0, 10.0)
-    α_ct ~ Uniform(-500.0, 500.0)
-    γ_ct ~ Uniform(-100.0, 100.0)
+@model function get_prior_bias(prior = default_prior_bias())
+    α_β ~ prior.α_β
+    γ_β ~ prior.γ_β
+    α_F ~ prior.α_F
+    γ_F ~ prior.γ_F
+    α_ct ~ prior.α_ct
+    γ_ct ~ prior.γ_ct
     return BiasParameters(; α_β, γ_β, α_F, γ_F, α_ct, γ_ct)
 end
 
+# Priors are specified on the natural logarithm of all metal/HCD contaminant
+# parameters (amplitudes f_*, damping scales k_*, and optically-thin-deviation
+# ratios r_*), matching the DESI DR1 analysis of Chaves-Montero et al. (2026),
+# arXiv:2601.21432 (tab:parameters). The sampled parameters are log_*, with the
+# physical parameters recovered via * := exp(log_*) below. Note the damping
+# scales k_* are in s/km here, while the paper quotes log-ranges for k in km/s;
+# the conversions are indicated at each prior.
+function default_prior_metals()
+    return (;
+        # log f_LyaSiIII, log f_LyaSiII in [-11, -2]
+        log_f_SiIII = Uniform(-11.0, -2.0),
+        log_f_SiII = Uniform(-11.0, -2.0),
+        # log f_SiII_SiII in [-3, 3]
+        log_f_SiII_SiII = Uniform(-3.0, 3.0),
+        # Damping scales: paper gives log(k [km/s]); k [s/km] = exp(-log k [km/s]).
+        # log k_LyaSiIII, log k_LyaSiII in [2, 7] (km/s) -> k in [e^-7, e^-2] s/km
+        log_k_SiIII = Uniform(log(exp(-7.0)), log(exp(-2.0))),
+        log_k_SiII = Uniform(log(exp(-7.0)), log(exp(-2.0))),
+        # log k_SiII_SiII in [0, 7] (km/s) -> k in [e^-7, e^0] s/km
+        log_k_SiII_SiII = Uniform(log(exp(-7.0)), log(exp(0.0))),
+        # log r_SiIIa, log r_SiII_SiIII in [-1, 3]
+        log_r_SiIIa = Uniform(-1.0, 3.0),
+        log_r_SiII_SiIII = Uniform(-1.0, 3.0),
+        # Ratio-model amplitudes (dimensionless, positive)
+        R_SiII_SiIII = Uniform(1.0e-4, 1.0e2),
+        c_SiII_SiII = Uniform(1.0e-4, 1.0e2),
+    )
+end
+
 # Priors for the SiIII metal contamination
-@model function prior_LyaSiIII()
-    f_SiIII ~ LogUniform(1.0e-4, 1.0e1)
-    k_SiIII ~ LogUniform(1.0e-10, 1.0e2)
+@model function get_prior_LyaSiIII(prior = default_prior_metals())
+    log_f_SiIII ~ prior.log_f_SiIII
+    log_k_SiIII ~ prior.log_k_SiIII
+    f_SiIII := exp(log_f_SiIII)
+    k_SiIII := exp(log_k_SiIII)
     return (; f_SiIII, k_SiIII)
 end
 
 # Priors for the SiII metal contamination
-@model function prior_LyaSiII()
-    f_SiII ~ LogUniform(1.0e-4, 1.0e1)
-    k_SiII ~ LogUniform(1.0e-10, 1.0e2)
-    r_SiIIa ~ LogUniform(1.0e-3, 1.0e2)
-    r_SiII_SiIII ~ LogUniform(1.0e-3, 1.0e2)
+@model function get_prior_LyaSiII(prior = default_prior_metals())
+    log_f_SiII ~ prior.log_f_SiII
+    log_k_SiII ~ prior.log_k_SiII
+    log_r_SiIIa ~ prior.log_r_SiIIa
+    log_r_SiII_SiIII ~ prior.log_r_SiII_SiIII
+    f_SiII := exp(log_f_SiII)
+    k_SiII := exp(log_k_SiII)
+    r_SiIIa := exp(log_r_SiIIa)
+    r_SiII_SiIII := exp(log_r_SiII_SiIII)
     return (; f_SiII, k_SiII, r_SiIIa, r_SiII_SiIII)
 end
 
 # Priors for the SiII-SiII metal contamination
-@model function prior_SiII_SiII()
-    f_SiII_SiII ~ LogUniform(1.0e-4, 1.0e2)
-    k_SiII_SiII ~ LogUniform(1.0e-4, 1.0e1)
+@model function get_prior_SiII_SiII(prior = default_prior_metals())
+    log_f_SiII_SiII ~ prior.log_f_SiII_SiII
+    log_k_SiII_SiII ~ prior.log_k_SiII_SiII
+    f_SiII_SiII := exp(log_f_SiII_SiII)
+    k_SiII_SiII := exp(log_k_SiII_SiII)
     return (; f_SiII_SiII, k_SiII_SiII)
 end
 
+# New metal model priors
+@model function get_prior_metals_ratio(prior = default_prior_metals())
+    # SiIII-Lyα
+    log_f_SiIII ~ prior.log_f_SiIII
+    log_k_SiIII ~ prior.log_k_SiIII
+    f_SiIII := exp(log_f_SiIII)
+    k_SiIII := exp(log_k_SiIII)
+    # SiII-Lyα
+    R_SiII_SiIII ~ prior.R_SiII_SiIII
+    f_SiII := R_SiII_SiIII * f_SiIII
+    log_k_SiII ~ prior.log_k_SiII
+    log_r_SiIIa ~ prior.log_r_SiIIa
+    log_r_SiII_SiIII ~ prior.log_r_SiII_SiIII
+    k_SiII := exp(log_k_SiII)
+    r_SiIIa := exp(log_r_SiIIa)
+    r_SiII_SiIII := exp(log_r_SiII_SiIII)
+    # SiII-SiII
+    c_SiII_SiII ~ prior.c_SiII_SiII
+    f_SiII_SiII := c_SiII_SiII * f_SiII * 100
+    log_k_SiII_SiII ~ prior.log_k_SiII_SiII
+    k_SiII_SiII := exp(log_k_SiII_SiII)
+    return ((; f_SiIII, k_SiIII), (; f_SiII, k_SiII, r_SiIIa, r_SiII_SiIII), (; f_SiII_SiII, k_SiII_SiII))
+end
+
+function default_prior_hcd()
+    return (;
+        # log f_HCD_* in [-11, -0.03] (arXiv:2601.21432, tab:parameters)
+        log_f_HCD_LLS = Uniform(-11.0, -0.03),
+        log_f_HCD_subDLA = Uniform(-11.0, -0.03),
+        log_f_HCD_smallDLA = Uniform(-11.0, -0.03),
+        log_f_HCD_largeDLA = Uniform(-11.0, -0.03),
+    )
+end
+
 # Priors for the HCD contamination
-@model function prior_hcd()
-    f_HCD_LLS ~ LogUniform(1.0e-11, 1.0)
-    f_HCD_subDLA ~ LogUniform(1.0e-11, 1.0)
-    f_HCD_smallDLA ~ LogUniform(1.0e-11, 1.0)
-    f_HCD_largeDLA ~ LogUniform(1.0e-11, 1.0)
+@model function get_prior_hcd(prior = default_prior_hcd())
+    log_f_HCD_LLS ~ prior.log_f_HCD_LLS
+    log_f_HCD_subDLA ~ prior.log_f_HCD_subDLA
+    log_f_HCD_smallDLA ~ prior.log_f_HCD_smallDLA
+    log_f_HCD_largeDLA ~ prior.log_f_HCD_largeDLA
+    f_HCD_LLS := exp(log_f_HCD_LLS)
+    f_HCD_subDLA := exp(log_f_HCD_subDLA)
+    f_HCD_smallDLA := exp(log_f_HCD_smallDLA)
+    f_HCD_largeDLA := exp(log_f_HCD_largeDLA)
     return (; f_HCD_LLS, f_HCD_subDLA, f_HCD_smallDLA, f_HCD_largeDLA)
 end
 
@@ -440,27 +556,36 @@ const HCD_OFF = (;
         fit_LyaSiII = true,
         fit_SiII_SiII = true,
         fit_hcd = true,
+        new_metal_model = false,
+        prior = merge(default_prior_hcd(), default_prior_metals()),
     )
-    if fit_LyaSiIII
-        LyaSiIII ~ to_submodel(prior_LyaSiIII(), false)
-    else
-        LyaSiIII = METAL_LYASIIII_OFF
-    end
+    LyaSiIII, LyaSiII, SiII_SiII = nothing, nothing, nothing
 
-    if fit_LyaSiII
-        LyaSiII ~ to_submodel(prior_LyaSiII(), false)
+    if new_metal_model
+        metals ~ to_submodel(get_prior_metals_ratio(prior), false)
+        LyaSiIII, LyaSiII, SiII_SiII = metals
     else
-        LyaSiII = METAL_LYASIII_OFF
-    end
+        if fit_LyaSiIII
+            LyaSiIII ~ to_submodel(get_prior_LyaSiIII(prior), false)
+        else
+            LyaSiIII = METAL_LYASIIII_OFF
+        end
 
-    if fit_SiII_SiII
-        SiII_SiII ~ to_submodel(prior_SiII_SiII(), false)
-    else
-        SiII_SiII = METAL_SIIII_SIII_OFF
+        if fit_LyaSiII
+            LyaSiII ~ to_submodel(get_prior_LyaSiII(prior), false)
+        else
+            LyaSiII = METAL_LYASIII_OFF
+        end
+
+        if fit_SiII_SiII
+            SiII_SiII ~ to_submodel(get_prior_SiII_SiII(prior), false)
+        else
+            SiII_SiII = METAL_SIIII_SIII_OFF
+        end
     end
 
     if fit_hcd
-        hcd ~ to_submodel(prior_hcd(), false)
+        hcd ~ to_submodel(get_prior_hcd(prior), false)
     else
         hcd = HCD_OFF
     end
@@ -477,14 +602,15 @@ Turing model for the Lyα forest 1D power spectrum using the EFT approach in ΛC
         ps1d, data;
         F_bar = get_F_bar.(data.zs),
         fit_LyaSiIII = true, fit_LyaSiII = true,
-        fit_SiII_SiII = true, fit_hcd = true
+        fit_SiII_SiII = true, fit_hcd = true, new_metal_model = false,
+        prior = merge(default_prior_bias(), default_prior_metals(), default_prior_hcd()),
     )
     nuissance ~ to_submodel(
         prior_nuissance(;
-            fit_LyaSiIII, fit_LyaSiII, fit_SiII_SiII, fit_hcd
+            fit_LyaSiIII, fit_LyaSiII, fit_SiII_SiII, fit_hcd, new_metal_model, prior = prior.nuissance
         ), true
     )
-    bias ~ to_submodel(prior_bias(), true)
+    bias ~ to_submodel(get_prior_bias(prior.bias), true)
 
     res = ps1d_eft(
         promote_type(typeof(bias.α_β), typeof(nuissance.f_SiIII)),
@@ -600,12 +726,15 @@ end
 
 Turing model for the Lyα forest 1D power spectrum using the EFT approach in ΛCDM with a ``{α,β,γ,δ}`` paramtrization.
 """
-@model function model_αβγδ(D₊s, velocity_conversion, pslin, data; F_bar = get_F_bar.(data.zs))
+@model function model_αβγδ(
+        D₊s, velocity_conversion, pslin, data; F_bar = get_F_bar.(data.zs),
+        prior_bias = default_prior_bias(), prior_metals = default_prior_metals(), prior_hcd = default_prior_hcd()
+    )
     # Priors on transfer function
     pslin_mod ~ to_submodel(prior_pslin_αβγδ(pslin), false)
     # Priors on EFT
-    bias ~ to_submodel(prior_bias(), true)
-    nuissance ~ to_submodel(prior_nuissance(), true)
+    bias ~ to_submodel(get_prior_bias(prior_bias), true)
+    nuissance ~ to_submodel(prior_nuissance(; prior_metals = prior_metals, prior_hcd = prior_hcd), true)
 
     ps1d = solve_oneloop_and_project(pslin_mod, D₊s, velocity_conversion, data.zs)
 
@@ -707,23 +836,50 @@ Modified linear PS:
 P_\\mathrm{lin}(k) = Aₛ × T(k)^2 × \\left(\\frac{k}{kₚ}\\right)^{nₛ - 1} × 2π^2 / k^3
 ```
 """
-function pslin_ΛCDM(T_sq, ks, Aₛ, nₛ, αₛ = 0.0; kₚ = K_S_PIVOT)
-    ys = Aₛ .* T_sq.(ks) .* (ks ./ kₚ) .^ (nₛ .- 1 .+ 0.5 .* αₛ * log.(ks ./ kₚ)) .* 2 .* π .^ 2 ./ ks .^ 3
+function pslin_ΛαβCDM(T_sq, ks, Aₛ, nₛ, αₛ = 0.0, βₛ = 0.0; kₚ = K_S_PIVOT)
+    ys = Aₛ .* T_sq.(ks) .* (ks ./ kₚ) .^ (nₛ .- 1 .+ 0.5 .* αₛ * log.(ks ./ kₚ) .+ 1 ./ 6 .* βₛ * log.(ks ./ kₚ) .^ 2) .* 2 .* π .^ 2 ./ ks .^ 3
     return LogSpline(ys, ks; extrapolation = ExtrapolationType.Extension)
 end
 
-@model function prior_pslin_ΛCDM(T_sq)
+function default_prior_ΛαβCDM()
+    return (;
+        Aₛ1e9 = Uniform(1.0, 3.4),
+        nₛ = Uniform(0.7, 1.3),
+        αₛ = Uniform(-0.1, 0.1),
+        βₛ = Uniform(-0.1, 0.1),
+    )
+end
+
+@model function get_prior_pslin_ΛαβCDM(T_sq, prior_ΛαβCDM::NamedTuple = default_prior_ΛαβCDM())
     # Priors on parameters
-    Aₛ1e9 ~ Uniform(1.0, 3.4)
-    nₛ ~ Uniform(0.7, 1.3)
-    αₛ ~ Uniform(-0.1, 0.1)
+    Aₛ1e9 ~ prior_ΛαβCDM.Aₛ1e9
+    nₛ ~ prior_ΛαβCDM.nₛ
+    αₛ ~ prior_ΛαβCDM.αₛ
+    βₛ ~ prior_ΛαβCDM.βₛ
 
     Aₛ := Aₛ1e9 * 1.0e-9
 
     ks = logrange(minimum(T_sq.t), maximum(T_sq.t), 1000)
-    pslin = pslin_ΛCDM(T_sq, ks, Aₛ, nₛ, αₛ)
+    pslin = pslin_ΛαβCDM(T_sq, ks, Aₛ, nₛ, αₛ, βₛ)
 
-    return (; pslin, Aₛ, nₛ, αₛ)
+    return (; pslin, Aₛ, nₛ, αₛ, βₛ)
+end
+
+
+@model function get_prior_pslin_ΛαβCDM(T_sq, prior_ΛαβCDM::AbstractMvNormal)
+    # Priors on parameters
+    θ ~ prior_ΛαβCDM
+    Aₛ1e9 := θ[1]
+    nₛ := θ[2]
+    αₛ := θ[3]
+    βₛ := θ[4]
+
+    Aₛ := Aₛ1e9 * 1.0e-9
+
+    ks = logrange(minimum(T_sq.t), maximum(T_sq.t), 1000)
+    pslin = pslin_ΛαβCDM(T_sq, ks, Aₛ, nₛ, αₛ, βₛ)
+
+    return (; pslin, Aₛ, nₛ, αₛ, βₛ)
 end
 
 function extract_compressed_parameters(
@@ -756,13 +912,17 @@ end
 
 Turing model for the Lyα forest 1D power spectrum using the EFT approach in ΛCDM with variable parameters.
 """
-@model function model_ΛCDM(D₊s, velocity_conversion, T_sq, data; F_bar = get_F_bar.(data.zs))
+@model function model_ΛαβCDM(
+        D₊s, velocity_conversion, T_sq, data; F_bar = get_F_bar.(data.zs),
+        prior_ΛαβCDM = default_prior_ΛαβCDM(),
+        prior_bias = default_prior_bias(), prior_metals = default_prior_metals(), prior_hcd = default_prior_hcd()
+    )
     # Priors on transfer function
-    param_pslin ~ to_submodel(prior_pslin_ΛCDM(T_sq), false)
-    pslin, Aₛ, nₛ, αₛ = param_pslin
+    param_pslin ~ to_submodel(get_prior_pslin_ΛαβCDM(T_sq, prior_ΛαβCDM), false)
+    pslin, Aₛ, nₛ, αₛ, βₛ = param_pslin
     # Priors on EFT
-    bias ~ to_submodel(prior_bias(), true)
-    nuissance ~ to_submodel(prior_nuissance(), true)
+    bias ~ to_submodel(get_prior_bias(prior_bias), true)
+    nuissance ~ to_submodel(prior_nuissance(; prior_metals, prior_hcd), true)
 
     ps1d = solve_oneloop_and_project(pslin, D₊s, velocity_conversion, data.zs)
 
@@ -787,10 +947,27 @@ Turing model for the Lyα forest 1D power spectrum using the EFT approach in ΛC
     # return Δ2star, nstar, αstar
 end
 
-@model function prior_compressed()
-    δΔ2star ~ Uniform(-2.0, 2.0)
-    δnstar ~ Uniform(-0.5, 0.5)
-    δαstar ~ Uniform(-0.5, 0.5)
+function default_prior_ΛαCDM_compressed()
+    return (;
+        δΔ2star = Uniform(-0.3, 0.3),
+        δnstar = Uniform(-0.5, 0.5),
+        δαstar = Uniform(-0.5, 0.5),
+    )
+end
+
+@model function get_prior_compressed(prior::NamedTuple = default_prior_ΛαCDM_compressed())
+    δΔ2star ~ prior.δΔ2star
+    δnstar ~ prior.δnstar
+    δαstar ~ prior.δαstar
+
+    return δΔ2star, δnstar, δαstar
+end
+
+@model function get_prior_compressed(prior::AbstractMvNormal)
+    θ ~ prior
+    δΔ2star := θ[1]
+    δnstar := θ[2]
+    δαstar := θ[3]
 
     return δΔ2star, δnstar, δαstar
 end
@@ -798,7 +975,10 @@ end
 """
 Convert the compressed parameters to the primordial parameters. Conversion taken from arXiv:2604.09407 [astro-ph.CO].
 """
-function compressed_to_primordial(compressed_params, δ_compressed_params, fid_params, zs, velocity_conversion; kₛ = K_S_PIVOT, qₚ = 0.009, zₚ = 3.0)
+function compressed_to_primordial(
+        compressed_params, δ_compressed_params, fid_params, zs, velocity_conversion;
+        kₛ = K_S_PIVOT, qₚ = 0.009, zₚ = 3.0
+    )
     # Convert cutoffs
     i_z = argmin(abs.(zs .- zₚ))
     kₚ = velocity_conversion[i_z] * qₚ
@@ -811,8 +991,15 @@ function compressed_to_primordial(compressed_params, δ_compressed_params, fid_p
     return Aₛ, nₛ, αₛ
 end
 
-@model function model_compressed(D₊s, velocity_conversion, T_sq, data; F_bar = get_F_bar.(data.zs), fid_params, use_cache = false)
-    δ_compressed_params ~ to_submodel(prior_compressed(), false)
+@model function model_compressed(
+        D₊s, velocity_conversion, T_sq, data;
+        F_bar = get_F_bar.(data.zs), fid_params, use_cache = false,
+        prior_compressed = default_prior_ΛαCDM_compressed(),
+        prior_bias = default_prior_bias(),
+        prior_metals = default_prior_metals(),
+        prior_hcd = default_prior_hcd(),
+    )
+    δ_compressed_params ~ to_submodel(get_prior_compressed(prior_compressed), false)
     δΔ2star, δnstar, δαstar = δ_compressed_params
 
     Δ2star = fid_params.Δ2star + δΔ2star
@@ -825,11 +1012,11 @@ end
     αₛ := primordial_params[3]
 
     ks = logrange(minimum(T_sq.t), maximum(T_sq.t), 1000)
-    pslin = pslin_ΛCDM(T_sq, ks, Aₛ, nₛ, αₛ)
+    pslin = pslin_ΛαβCDM(T_sq, ks, Aₛ, nₛ, αₛ)
 
     # Priors on EFT
-    bias ~ to_submodel(prior_bias(), true)
-    nuissance ~ to_submodel(prior_nuissance(), true)
+    bias ~ to_submodel(get_prior_bias(prior_bias), true)
+    nuissance ~ to_submodel(prior_nuissance(; prior_metals, prior_hcd), true)
 
     ps1d = cached_oneloop(use_cache, pslin, Aₛ, nₛ, αₛ, D₊s, velocity_conversion, data.zs)
 
@@ -845,5 +1032,31 @@ end
     data.P_vec ~ MvNormal(vec(res), data.Σ)
 end
 
-export BiasParameters, model_1d, model_αβγδ, model_αβγδ_compressed, ps1d_eft, ps1d_eft!, solve_oneloop_and_project
+"""
+    NuissanceParameters(; nt::NamedTuple)
+    BiasParameters(; nt::NamedTuple)
+
+Construct the parameter struct from a (possibly larger) NamedTuple, e.g. from
+`NamedTuple(mle.params[@varname(nuissance)])`, dropping any keys that are not
+fields of the struct (such as the sampled `log_f_*` variables, whose `f_*`
+counterparts are stored as deterministic values in the chain).
+"""
+function filter_nt(::Type{S}, nt::NamedTuple) where {S}
+    ks = Tuple(k for k in keys(nt) if k in fieldnames(S))
+    return NamedTuple{ks}(nt)
+end
+
+function NuissanceParameters(nt::NamedTuple)
+    filtered = filter_nt(NuissanceParameters, nt)
+    T = promote_type(typeof.(values(filtered))...)
+    return NuissanceParameters{T}(; filtered...)
+end
+
+function BiasParameters(nt::NamedTuple)
+    filtered = filter_nt(BiasParameters, nt)
+    T = promote_type(typeof.(values(filtered))...)
+    return BiasParameters{T}(; filtered...)
+end
+
+export BiasParameters, NuissanceParameters, model_1d, model_αβγδ, model_αβγδ_compressed, ps1d_eft, ps1d_eft!, solve_oneloop_and_project
 end
