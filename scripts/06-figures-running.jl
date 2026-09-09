@@ -1,12 +1,6 @@
 # %% Setup
 include("00-setup.jl")
 
-# %% Colors
-c1 = Makie.ColorSchemes.batlowS[1]
-c2 = Makie.ColorSchemes.batlowS[8]
-c3 = Makie.ColorSchemes.batlowS[5]
-cplanck = Makie.ColorSchemes.batlowS[3]
-
 # %% Read Mock
 data_mock, _, bias_nt, metals_nt, hcd_nt = load_data(:MOCK, zs, datadir = datadir, gaussian = gaussian_analysis);
 nuissance_nt = to_log_params(merge(metals_nt, hcd_nt))
@@ -73,14 +67,14 @@ let
 
     pairplot(
         gs[1:3, 1:3],
-        PairPlots.Series(df_run[!, [:Aₛ1e9, :nₛ, :αₛ]], color = c1)
-            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = :solid), PairPlots.MarginDensity(bandwidth = 2), PairPlots.MarginQuantileText()),
-        PairPlots.Series(df_run_moderate[!, [:Aₛ1e9, :nₛ, :αₛ]], color = c2)
-            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = :dash), PairPlots.MarginDensity(bandwidth = 2), PairPlots.MarginQuantileText()),
-        PairPlots.Series(df_run_aggressive[!, [:Aₛ1e9, :nₛ, :αₛ]], color = c3)
-            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = :dot), PairPlots.MarginDensity(bandwidth = 2), PairPlots.MarginQuantileText()),
-        PairPlots.Series(df_planck_run[!, [:Aₛ1e9, :nₛ, :αₛ]], color = cplanck)
-            => (PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = :solid),),
+        PairPlots.Series(df_run[!, [:Aₛ1e9, :nₛ, :αₛ]]; color = scenario_attrs[:conservative][:color])
+            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = scenario_attrs[:conservative][:linestyle], linewidth = 1.5), PairPlots.MarginDensity(bandwidth = 2, linestyle = scenario_attrs[:conservative][:linestyle], linewidth = 2), PairPlots.MarginQuantileText()),
+        PairPlots.Series(df_run_moderate[!, [:Aₛ1e9, :nₛ, :αₛ]]; color = scenario_attrs[:moderate][:color])
+            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = scenario_attrs[:moderate][:linestyle], linewidth = 1.5), PairPlots.MarginDensity(bandwidth = 2, linestyle = scenario_attrs[:moderate][:linestyle], linewidth = 2), PairPlots.MarginQuantileText()),
+        PairPlots.Series(df_run_aggressive[!, [:Aₛ1e9, :nₛ, :αₛ]]; color = scenario_attrs[:aggressive][:color])
+            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = scenario_attrs[:aggressive][:linestyle], linewidth = 1.5), PairPlots.MarginDensity(bandwidth = 2, linestyle = scenario_attrs[:aggressive][:linestyle], linewidth = 2), PairPlots.MarginQuantileText()),
+        PairPlots.Series(df_planck_run[!, [:Aₛ1e9, :nₛ, :αₛ]]; color = scenario_attrs[:planck][:color])
+            => (PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = scenario_attrs[:planck][:linestyle], linewidth = 1.5),),
         labels = Dict(
             :Aₛ1e9 => L"A_\mathrm{s} \cdot 10^9",
             :nₛ => L"n_\mathrm{s}",
@@ -91,7 +85,7 @@ let
     )
     Legend(
         gs[1, 3],
-        [[LineElement(color = cplanck)], [LineElement(color = c1), LineElement(color = c2, linestyle = :dash), LineElement(color = c3, linestyle = :dot)]],
+        [[LineElement(; scenario_attrs[:planck]..., linewidth = 2)], [LineElement(; scenario_attrs[:conservative]..., linewidth = 2), LineElement(; scenario_attrs[:moderate]..., linewidth = 2), LineElement(; scenario_attrs[:aggressive]..., linewidth = 2)]],
         [["Planck only"], ["Conservative", "Moderate", "Aggressive"]],
         ["", "Scenarios"];
         tellwidth = false,
@@ -122,7 +116,7 @@ df_run_run_moderate = sample_from_fisher(θ_run_run, F_run_run; F_prior = F_prio
 df_run_run_aggressive = sample_from_fisher(θ_run_run, F_run_run; F_prior = F_prior_run_run_aggressive, vars = (:Aₛ1e9, :nₛ, :αₛ, :βₛ))
 @info "Sampled from Fisher matrix"
 
-# %% Plotting primordial parameters with running
+# %% Plotting primordial parameters with running of running
 let
     scale = 440 / 600
     f = Figure(size = (440 / scale, 440 / scale); fontsize = 11 / scale, linewidth = 1)
@@ -131,14 +125,14 @@ let
 
     pairplot(
         gs[1:4, 1:4],
-        PairPlots.Series(df_run_run[!, [:Aₛ1e9, :nₛ, :αₛ, :βₛ]], color = c1)
-            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = :solid), PairPlots.MarginDensity(bandwidth = 2), PairPlots.MarginQuantileText()),
-        PairPlots.Series(df_run_run_moderate[!, [:Aₛ1e9, :nₛ, :αₛ, :βₛ]], color = c2)
-            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = :dash), PairPlots.MarginDensity(bandwidth = 2), PairPlots.MarginQuantileText()),
-        PairPlots.Series(df_run_run_aggressive[!, [:Aₛ1e9, :nₛ, :αₛ, :βₛ]], color = c3)
-            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = :dot), PairPlots.MarginDensity(bandwidth = 2), PairPlots.MarginQuantileText()),
-        PairPlots.Series(df_planck_run_run[!, [:Aₛ1e9, :nₛ, :αₛ, :βₛ]], color = cplanck)
-            => (PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = :solid),),
+        PairPlots.Series(df_planck_run_run[!, [:Aₛ1e9, :nₛ, :αₛ, :βₛ]]; color = scenario_attrs[:planck][:color])
+            => (PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = scenario_attrs[:planck][:linestyle], linewidth = 1.5),),
+        PairPlots.Series(df_run_run[!, [:Aₛ1e9, :nₛ, :αₛ, :βₛ]]; color = scenario_attrs[:conservative][:color])
+            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = scenario_attrs[:conservative][:linestyle], linewidth = 1.5), PairPlots.MarginDensity(bandwidth = 2, linestyle = scenario_attrs[:conservative][:linestyle], linewidth = 2), PairPlots.MarginQuantileText()),
+        PairPlots.Series(df_run_run_moderate[!, [:Aₛ1e9, :nₛ, :αₛ, :βₛ]]; color = scenario_attrs[:moderate][:color])
+            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = scenario_attrs[:moderate][:linestyle], linewidth = 1.5), PairPlots.MarginDensity(bandwidth = 2, linestyle = scenario_attrs[:moderate][:linestyle], linewidth = 2), PairPlots.MarginQuantileText()),
+        PairPlots.Series(df_run_run_aggressive[!, [:Aₛ1e9, :nₛ, :αₛ, :βₛ]]; color = scenario_attrs[:aggressive][:color])
+            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = scenario_attrs[:aggressive][:linestyle], linewidth = 1.5), PairPlots.MarginDensity(bandwidth = 2, linestyle = scenario_attrs[:aggressive][:linestyle], linewidth = 2), PairPlots.MarginQuantileText()),
         labels = Dict(
             :Aₛ1e9 => L"A_\mathrm{s} \cdot 10^9",
             :nₛ => L"n_\mathrm{s}",
@@ -150,7 +144,7 @@ let
     )
     Legend(
         gs[1, 4],
-        [[LineElement(color = cplanck)], [LineElement(color = c1), LineElement(color = c2, linestyle = :dash), LineElement(color = c3, linestyle = :dot)]],
+        [[LineElement(; scenario_attrs[:planck]..., linewidth = 2)], [LineElement(; scenario_attrs[:conservative]..., linewidth = 2), LineElement(; scenario_attrs[:moderate]..., linewidth = 2), LineElement(; scenario_attrs[:aggressive]..., linewidth = 2)]],
         [["Planck only"], ["Conservative", "Moderate", "Aggressive"]],
         ["", "Scenarios"];
         tellwidth = false,
@@ -158,6 +152,37 @@ let
         framevisible = false,
     )
     save(joinpath(resultdir, "06-pairplot-primordial-run-run.pdf"), f)
+end
+
+# %% Example linear power spectra plot
+using Printf
+let
+    f = Figure(size = (440, 440); fontsize = 11, palette = (; color = Makie.ColorSchemes.batlow10))
+    ax = Makie.Axis(
+        f[1, 1],
+        xscale = log10, yscale = log10,
+        xlabel = L"k\quad \left[h\;\mathrm{Mpc}^{-1}\right]", ylabel = L"\frac{k^3}{2\pi^2}\,P(k)",
+        limits = ((1.0e-1, 1.0e2), (1.0e-1, 1.0e3)),
+        yminorticksvisible = true, yminorgridvisible = true,
+        yminorticks = IntervalsBetween(9),
+        xminorticksvisible = true, xminorgridvisible = true,
+        xminorticks = IntervalsBetween(9),
+    )
+
+    transfer_square = CLASS.get_matter_transfer_square(collect(kslin), Aₛ, nₛ; cl = cl)
+    samples = df_run_run[1:9, :]
+    ls = map(eachrow(sort!(samples, [:αₛ]))) do i
+        lines!(
+                ax,
+                kslin,
+                kslin .^ 3 ./ (2 * π^2) .* LyαTopEFT.pslin_ΛαβCDM(transfer_square, kslin, Aₛ, nₛ, i[:αₛ], i[:βₛ]).(kslin);
+                linewidth = 1.5
+            ), L" \alpha_\mathrm{s} = %$(@sprintf(\"%+1.3f\",i[:αₛ])),\; \beta_\mathrm{s} = %$(@sprintf(\"%+1.3f\",i[:βₛ]))"
+    end
+    axislegend(ax, first.(ls), last.(ls), orientation = :horizontal, nbanks = 3, labelsize = 7, rowgap = 0, colgap = 3, position = :rt)
+
+    save(joinpath(resultdir, "06-example-ps-run-run.pdf"), f)
+    f
 end
 
 # %% Analysis for compressed parameters
@@ -183,13 +208,13 @@ let
 
     pairplot(
         gs[1:2, 1:2],
-        PairPlots.Series(df_comp[!, [:δΔ2star, :δnstar]], color = c1)
-            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2), PairPlots.MarginDensity(bandwidth = 2), PairPlots.MarginQuantileText()),
-        PairPlots.Series(df_comp_moderate[!, [:δΔ2star, :δnstar]], color = c2)
-            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = :dash), PairPlots.MarginDensity(bandwidth = 2), PairPlots.MarginQuantileText()),
-        PairPlots.Series(df_comp_agressive[!, [:δΔ2star, :δnstar]], color = c3)
-            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = :dot), PairPlots.MarginDensity(bandwidth = 2), PairPlots.MarginQuantileText()),
-        # PairPlots.Series(df_comp_run[!, [:δΔ2star, :δnstar]], color = c2)
+        PairPlots.Series(df_comp[!, [:δΔ2star, :δnstar]]; color = scenario_attrs[:conservative][:color])
+            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linewidth = 2, linestyle = scenario_attrs[:conservative][:linestyle]), PairPlots.MarginDensity(bandwidth = 2, linewidth = 2, linestyle = scenario_attrs[:conservative][:linestyle]), PairPlots.MarginQuantileText()),
+        PairPlots.Series(df_comp_moderate[!, [:δΔ2star, :δnstar]]; color = scenario_attrs[:moderate][:color])
+            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linewidth = 2, linestyle = scenario_attrs[:moderate][:linestyle]), PairPlots.MarginDensity(bandwidth = 2, linewidth = 2, linestyle = scenario_attrs[:moderate][:linestyle]), PairPlots.MarginQuantileText()),
+        PairPlots.Series(df_comp_agressive[!, [:δΔ2star, :δnstar]]; color = scenario_attrs[:aggressive][:color])
+            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linewidth = 2, linestyle = scenario_attrs[:aggressive][:linestyle]), PairPlots.MarginDensity(bandwidth = 2, linewidth = 2, linestyle = scenario_attrs[:aggressive][:linestyle]), PairPlots.MarginQuantileText()),
+        # PairPlots.Series(df_comp_run[!, [:δΔ2star, :δnstar]], scenario_attrs[:conservative]...)
         #     => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.MarginDensity(bandwidth = 2), PairPlots.MarginQuantileText()),
         # planck_samples_run[!, [:δΔ2star, :δnstar]] => (PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, color = c3), PairPlots.MarginDensity(bandwidth = 2, color = c3)),
         labels = Dict(
@@ -202,7 +227,7 @@ let
     )
     Legend(
         gs[1, 2],
-        [[LineElement(color = c1), LineElement(color = c2, linestyle = :dash), LineElement(color = c3, linestyle = :dot)]],
+        [[LineElement(; scenario_attrs[:conservative]..., linewidth = 2), LineElement(; scenario_attrs[:moderate]..., linewidth = 2), LineElement(; scenario_attrs[:aggressive]..., linewidth = 2)]],
         [["Conservative", "Moderate", "Aggressive"]],
         ["Scenarios"],
         tellwidth = false,

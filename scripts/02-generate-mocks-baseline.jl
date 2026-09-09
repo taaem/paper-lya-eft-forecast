@@ -217,7 +217,7 @@ end
 
 # %% Diagnostic plots of the contaminants
 let
-    i_z1 = 3 # z = 3
+    i_z1 = 1 # z = 2.6
     i_z2 = 6 # z = 3.6
     z1 = zs[i_z1]
     z2 = zs[i_z2]
@@ -233,7 +233,7 @@ let
 
     f = Figure(size = (440, 500); fontsize = 9)
 
-    ax1 = Makie.Axis(f[1, 1]; title = "Lyα-SiIII")
+    ax1 = Makie.Axis(f[1, 1]; title = L"C_\text{Lyα‐SiIII}")
     lines!(
         ax1, qs, first.(
             LyαTopEFT.metal_correction.(
@@ -259,7 +259,7 @@ let
     vlines!(ax1, metals_nt.k_SiIII; linewidth = 1, linestyle = :dot, color = c3)
     axislegend(ax1, [LineElement(color = c3, linestyle = :dot, linewidth = 1)], [L"k_{\text{SiIII}}"]; padding = (3, 3, 0, 0))
 
-    ax2 = Makie.Axis(f[1, 2]; title = "Lyα-SiII")
+    ax2 = Makie.Axis(f[1, 2]; title = L"C_\text{Lyα‐SiII}")
     lines!(
         ax2, qs, first.(
             LyαTopEFT.metal_correction.(
@@ -290,7 +290,7 @@ let
     axislegend(ax2, [LineElement(color = c3, linestyle = :dot, linewidth = 1)], [L"k_{\text{SiII}}"]; padding = (3, 3, 0, 0))
     linkyaxes!(ax1, ax2)
 
-    ax3 = Makie.Axis(f[2, 1]; title = "SiII-SiIII")
+    ax3 = Makie.Axis(f[2, 1]; title = L"C_\text{SiII‐SiIII}")
     ylims!(ax3, 0.89, 1.11)
     lines!(
         ax3, qs, first.(
@@ -324,7 +324,7 @@ let
     )
     linkxaxes!(ax1, ax3)
 
-    ax4 = Makie.Axis(f[2, 2]; title = "SiII-SiII (additive)", ylabel = L"\left[\mathrm{km}\,\mathrm{s}^{-1}\right]")
+    ax4 = Makie.Axis(f[2, 2]; title = L"C_\text{SiII‐SiII}\text{ (additive)}", ylabel = L"\left[\mathrm{km}\,\mathrm{s}^{-1}\right]")
     lines!(
         ax4, qs, last.(
             LyαTopEFT.metal_correction.(
@@ -348,10 +348,10 @@ let
         )[:, 1], label = L"z = %$z2", color = c2
     )
     vlines!(ax4, metals_nt.k_SiII_SiII; linewidth = 1, linestyle = :dot, color = c3)
-    axislegend(ax4, [LineElement(color = c3, linestyle = :dot, linewidth = 1)], [L"k_{\text{SiII-SiII}}"]; padding = (3, 3, 0, 0))
+    axislegend(ax4, [LineElement(color = c3, linestyle = :dot, linewidth = 1)], [L"k_{\text{SiII‐SiII}}"]; padding = (3, 3, 0, 0))
     linkxaxes!(ax2, ax4)
 
-    ax5 = Makie.Axis(f[3, 1:2]; title = "HCD")
+    ax5 = Makie.Axis(f[3, 1:2]; title = L"C_\text{HCD}")
     lines!(
         ax5, qs, LyαTopEFT.hcd_correction.(
             qs, z1; params = nuissance

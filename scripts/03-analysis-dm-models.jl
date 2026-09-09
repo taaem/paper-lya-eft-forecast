@@ -41,7 +41,7 @@ Profile the log-likelihood for a given value of `α` and `δ`.
 function profile_loglik(
         α, δ;
         initial_params = (; bias = bias_nt, nuissance = nuissance_nt),
-        prior = (; bias = LyαTopEFT.default_prior_bias(), nuissance = merge(LyαTopEFT.default_prior_metals(), LyαTopEFT.default_prior_hcd())),
+        prior = LyαTopEFT.default_prior(),
     )
     # Create the modified linear power spectrum
     pslin_mod = LogSpline(LyαTopEFT.pslin_αβγδ.(Ref(pslin), kslin, α, β, γ, δ), kslin; extrapolation = ExtrapolationType.Extension)
@@ -49,24 +49,24 @@ function profile_loglik(
     ps1d = LyαTopEFT.solve_oneloop_and_project(pslin_mod, D₊s, velocity_conversion, zs)
 
     # Commented out variables are optimized while the rest is fixed
-    m = fix(
-        LyαTopEFT.model_1d(ps1d, data_mock; F_bar, new_metal_model = false, prior), (;
-            nuissance = (;
-                # log_f_HCD_LLS = params_hcd_λcdm.log_f_HCD_LLS,
-                # log_f_HCD_subDLA = params_hcd_λcdm.log_f_HCD_subDLA,
-                # log_f_HCD_smallDLA = params_hcd_λcdm.log_f_HCD_smallDLA,
-                # log_f_HCD_largeDLA = params_hcd_λcdm.log_f_HCD_largeDLA,
-                log_f_SiIII = initial_params.nuissance.log_f_SiIII,
-                log_k_SiIII = initial_params.nuissance.log_k_SiIII,
-                log_f_SiII = initial_params.nuissance.log_f_SiII,
-                log_k_SiII = initial_params.nuissance.log_k_SiII,
-                # log_f_SiII_SiII = params_metals_λcdm.log_f_SiII_SiII,
-                # log_k_SiII_SiII = params_metals_λcdm.log_k_SiII_SiII,
-                log_r_SiIIa = initial_params.nuissance.log_r_SiIIa,
-                log_r_SiII_SiIII = initial_params.nuissance.log_r_SiII_SiIII,
-            ),
-        )
+    obs = (;
+        nuissance = (;
+            # log_f_HCD_LLS = params_hcd_λcdm.log_f_HCD_LLS,
+            # log_f_HCD_subDLA = params_hcd_λcdm.log_f_HCD_subDLA,
+            # log_f_HCD_smallDLA = params_hcd_λcdm.log_f_HCD_smallDLA,
+            # log_f_HCD_largeDLA = params_hcd_λcdm.log_f_HCD_largeDLA,
+            log_f_SiIII = initial_params.nuissance.log_f_SiIII,
+            log_k_SiIII = initial_params.nuissance.log_k_SiIII,
+            log_f_SiII = initial_params.nuissance.log_f_SiII,
+            log_k_SiII = initial_params.nuissance.log_k_SiII,
+            # log_f_SiII_SiII = params_metals_λcdm.log_f_SiII_SiII,
+            # log_k_SiII_SiII = params_metals_λcdm.log_k_SiII_SiII,
+            log_r_SiIIa = initial_params.nuissance.log_r_SiIIa,
+            log_r_SiII_SiIII = initial_params.nuissance.log_r_SiII_SiIII,
+        ),
     )
+    m = LyαTopEFT.model_1d(ps1d, data_mock; F_bar, new_metal_model = false, prior) | obs
+
 
     # Not used pre-optimizer run
     # mle_nm = maximum_likelihood(
@@ -81,7 +81,7 @@ function profile_loglik(
     mle_lbfgs = maximum_a_posteriori(
         m, LBFGS();
         initial_params = InitFromParams(initial_params),
-        maxiters = 35_000
+        maxiters = 10_000, link = true
     )
 
     # Not a real failure if HCDs are failed to be detected, this logic is a bit tricky
@@ -107,13 +107,13 @@ function profile_loglik(
 
         # Refit with fixed HCD parameters
         mle = maximum_a_posteriori(
-            fix(m, (; nuissance = NamedTuple(fixed_hcd))), LBFGS();
+            m | merge_recursive(obs, (; nuissance = NamedTuple(fixed_hcd))), LBFGS();
             initial_params = InitFromParams(params_lbfgs), # Should we start from the original estimate or the previous run?
-            maxiters = 20_000
+            maxiters = 10_000, link = true
         )
         # The failure before was an artifact of the HCDs being undetectable, but with them fixed the fit works,
         # so let's trust the original result
-        return mle_lbfgs, mle.optim_result.retcode
+        return mle, mle.optim_result.retcode
     end
 
     return mle_lbfgs, mle_lbfgs.optim_result.retcode
@@ -127,7 +127,7 @@ Find the limit of δ for a given α by bisecting the log-likelihood and interpol
 function find_δ_lim(
         α, thr, mle_truth; δ_init = 1.0, δstep = 0.05, max_failed_optim = 2,
         initial_params = (; bias = bias_nt, nuissance = nuissance_nt),
-        prior = (; bias = LyαTopEFT.default_prior_bias(), nuissance = merge(LyαTopEFT.default_prior_metals(), LyαTopEFT.default_prior_hcd())),
+        prior = LyαTopEFT.default_prior(),
     )
     # Initialize the search for the limit of δ
     δ_prev, ΔL_prev, params_prev = δ_init, 0.0, (;
@@ -199,7 +199,7 @@ thresholds = (CL95 = 2.71,)
 @info "Thresholds: $(thresholds)"
 
 # Do all 3 scenarios
-scenarios = [:conservative, :moderate, :aggressive]
+scenarios = (; conservative = :conservative, moderate = :moderate, aggressive = :aggressive)
 
 results = map(scenarios) do scenario
     @info "Computing $(scenario)"
@@ -207,7 +207,10 @@ results = map(scenarios) do scenario
 
     # The true MLE for δ = 1.0 (no suppression) and any α (let's take the middle point)
     _mle_truth = maximum_a_posteriori(
-        LyαTopEFT.model_1d(ps1d_raw, data_mock; F_bar, new_metal_model = false, prior = prior), LBFGS();
+        LyαTopEFT.model_1d(
+            ps1d_raw, data_mock; F_bar, new_metal_model = false,
+            prior = prior
+        ), LBFGS();
         initial_params = InitFromParams((; bias = bias_nt, nuissance = nuissance_nt)),
         maxiters = 10_000
     )
@@ -215,7 +218,7 @@ results = map(scenarios) do scenario
         bias = NamedTuple(_mle_truth.params[@varname(bias)]),
         nuissance = NamedTuple(_mle_truth.params[@varname(nuissance)]),
     )
-    @info "True $(obj): $(_mle_truth.lp) ($(_mle_truth.optim_result.retcode))"
+    @info "True $(scenario): $(_mle_truth.lp) ($(_mle_truth.optim_result.retcode))"
 
     # %% Compute the exclusion curve for α, δ
     @info "Computing exclusion curve"
@@ -230,12 +233,9 @@ results = map(scenarios) do scenario
     tresults
 end
 
-
 # %% Save results
 jldsave(joinpath(resultdir, "03-delta-profile-gaussian=$(gaussian_analysis).jld2"); results, αgrid, thresholds)
 @info "Results saved"
-
-exit()
 ###########################################################################################################################################################################################################
 # %% A little test with real data
 # function calculate_grid_integrals(pslin, D₊s, velocity_conversion, zs, data; npoints = 50, β = 2 * 1.2, γ = -5 / 1.2, kwargs...)

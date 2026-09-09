@@ -18,10 +18,13 @@ using Turing
 using OptimizationOptimJL
 using StatsBase
 using Distributions
+using NamedTupleTools
 # Calculations
 using ComponentArrays
 using ForwardDiff
 using OhMyThreads
+using ProgressMeter
+using MultiThreadedCaches
 
 # %% Include
 include("../src/CosmoCore.jl")
@@ -183,6 +186,13 @@ function set_plot_defaults()
         CairoMakie = (; px_per_unit = 3)
     )
 end
+
+scenario_attrs = (;
+    conservative = (; color = Makie.ColorSchemes.batlowS[1], linestyle = :solid),
+    moderate = (; color = Makie.ColorSchemes.batlowS[7], linestyle = :dash),
+    aggressive = (; color = Makie.ColorSchemes.batlowS[4], linestyle = :dot),
+    planck = (; color = :red, linestyle = :solid),
+)
 
 # %% Helpers
 # Log-space parameterization used for sampling/Fisher: the sampled parameters
@@ -423,8 +433,11 @@ function sim_based_prior(sim_fit; fraction = 0.2, σ_floor = 0.01)
 end
 
 function prior_to_fisher(F::ComponentMatrix, prior::NamedTuple)
-    for outer in keys(prior)
-        for inner in keys(prior[outer])
+    for outer in keys(first(ComponentArrays.getaxes(F)))
+        if F[outer, outer] isa Number
+            continue
+        end
+        for inner in keys(first(ComponentArrays.getaxes(F[outer, outer])))
             view(F, outer, outer)[inner, inner] = 1 / var(prior[outer][inner])
         end
     end
@@ -432,7 +445,7 @@ function prior_to_fisher(F::ComponentMatrix, prior::NamedTuple)
 end
 
 function prior_from_scenario(scenario::Symbol, fit)
-    return if scenario == :conservative
+    prior = if scenario == :conservative
         (;
             bias = (;),
             nuissance = (;),
@@ -463,6 +476,7 @@ function prior_from_scenario(scenario::Symbol, fit)
             ),
         )
     end
+    return merge_recursive(LyαTopEFT.default_prior(), prior)
 end
 
 """
