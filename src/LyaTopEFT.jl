@@ -21,6 +21,7 @@ using Integrals: HCubatureJL
 using ForwardDiff
 using CurveFit
 using LaTeXStrings
+using ArraysOfArrays
 
 # Pivot scale of redshift evolution for bias parameters
 const Z_PIVOT = 3.0
@@ -348,32 +349,33 @@ end
 Compute the Lyα forest 1D power spectrum model for given wave numbers, redshifts, and 1D power spectrum components.
 
 # Arguments
-- `out::AbstractMatrix{T}`: Pre-allocated output array to store the model predictions (size: length(zs) x length(ks))
-- `ks::AbstractMatrix{T}`: 2D array of wave numbers (size: length(zs) x length(ks))
-- `zs::AbstractVector{T}`: Vector of redshifts (size: length(zs))
-- `integrals::Array{Vector{<:DataInterpolations.AbstractInterpolation{T}}}`: Pre-computed 1D power spectrum components from the model
+- `out::AbstractVector{<:AbstractVector}`: Pre-allocated output array to store the model predictions (size: length(zs) x length(ks))
+- `ks::AbstractVector{<:AbstractVector{T}}`: 2D array of wave numbers (size: length(zs) x length(ks))
+- `zs::AbstractVector`: Vector of redshifts (size: length(zs))
+- `integrals::AbstractVector`: Pre-computed 1D power spectrum components from the model
 - `bias_params::BiasParameters`: Bias parameters for the model (optional, default: BiasParameters with default values)
 - `nuissance_params::NuissanceParameters`: Nuissance parameters for the model (optional, default: NuissanceParameters with default values)
 """
 function ps1d_eft!(
-        out::Matrix,
-        ks::Matrix{T},
-        zs::Vector,
-        integrals::Vector;
+        out::AbstractVector{<:AbstractVector},
+        ks::AbstractVector{<:AbstractVector{T}},
+        zs::AbstractVector,
+        integrals::AbstractVector;
         bias_params::BiasParameters = BiasParameters{T}(),
         nuissance_params::NuissanceParameters = NuissanceParameters{T}(),
         F_bar = get_F_bar.(zs),
     ) where {T}
-    @inbounds for i_z in axes(ks, 2)
-        z = zs[i_z]
+    @inbounds for (i_z, z) in enumerate(zs)
 
         # Compute bias and counterterm grids for this redshift slice
         β = bias_β(z, bias_params)
         A = bias_A(z, bias_params)
         ct = counterterm_ct(z, bias_params)
 
-        for i_k in axes(ks, 1)
-            k = ks[i_k, i_z]
+        _ks = ks[i_z]
+        _out = out[i_z]
+
+        for (i_k, k) in enumerate(_ks)
 
             # Compute the k-dependent factors for the model
             mc_factor, mc_add = metal_correction(k, z; params = nuissance_params, F_bar = F_bar[i_z])
@@ -381,7 +383,7 @@ function ps1d_eft!(
             thermal_factor = thermal_broadening(k, z)
 
             # Combine all factors to compute the EFT power spectrum
-            out[i_k, i_z] =
+            _out[i_k] =
                 A *
                 mc_factor *
                 hcd_factor *
@@ -402,7 +404,7 @@ end
 function ps1d_eft(
         T, ks, zs, integrals; kwargs...
     )
-    out = similar(ks, T)
+    out = similar.(ks, T)
     return ps1d_eft!(out, ks, zs, integrals; kwargs...)
 end
 
@@ -622,7 +624,7 @@ Turing model for the Lyα forest 1D power spectrum using the EFT approach in ΛC
         F_bar = F_bar,
     )
 
-    data.P_vec ~ MvNormal(vec(res), data.Σ)
+    data.P_vec ~ MvNormal(vecflattened(res), data.Σ)
     return nothing
 end
 
@@ -749,7 +751,7 @@ Turing model for the Lyα forest 1D power spectrum using the EFT approach in ΛC
     )
 
     # Likelihood
-    data.P_vec ~ MvNormal(vec(res), data.Σ)
+    data.P_vec ~ MvNormal(vecflattened(res), data.Σ)
     return nothing
 end
 
@@ -826,7 +828,7 @@ end
 #     )
 
 #     # Likelihood
-#     data.P_vec ~ MvNormal(vec(res), data.Σ)
+#     data.P_vec ~ MvNormal(vecflattened(res), data.Σ)
 #     return nothing
 # end
 
@@ -937,7 +939,7 @@ Turing model for the Lyα forest 1D power spectrum using the EFT approach in ΛC
     )
 
     # Likelihood
-    data.P_vec ~ MvNormal(vec(res), data.Σ)
+    data.P_vec ~ MvNormal(vecflattened(res), data.Σ)
 
     # Record Δstar, nstar at the Lyman-α scale using Turings observe
     # compressed_params = extract_compressed_parameters(pslin, data.zs, D₊s, velocity_conversion)
@@ -1029,7 +1031,7 @@ end
     )
 
     # Likelihood
-    data.P_vec ~ MvNormal(vec(res), data.Σ)
+    data.P_vec ~ MvNormal(vecflattened(res), data.Σ)
 end
 
 """

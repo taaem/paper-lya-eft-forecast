@@ -36,8 +36,8 @@ const METALS_BESTFIT = (;
 function save_mock(filename, data, params, params_bias, params_metals, params_hcd)
     df = DataFrame(z = Float64[], P = Float64[], k = Float64[], σ = Float64[])
     for (i, z) in enumerate(data.zs)
-        for j in eachindex(data.P[:, i])
-            push!(df, [z, data.P[j, i], data.qs[j, i], data.σ[j, i]])
+        for j in eachindex(data.P[i])
+            push!(df, [z, data.P[i][j], data.qs[i][j], data.σ[i][j]])
         end
     end
 
@@ -54,21 +54,28 @@ nuissance_log_nt = to_log_params(merge(metals_nt, hcd_nt))
 nuissance = LyαTopEFT.NuissanceParameters(; metals_nt..., hcd_nt...)
 bias = LyαTopEFT.BiasParameters(; bias_nt...)
 
-# Load DESI for the covariance
-data_desi = load_data(:DESI, zs, datadir = datadir, k_cuts = (q_min, q_max))
+# Load DESI for the covariance, load full file
+zs_full = [2.2, 2.4, 2.6, 2.8, 3.0, 3.2, 3.4, 3.6, 3.8, 4.0, 4.2]
+D₊s_full = CLASS.growth_CLASS(zs_full, cl = cl)
+velocity_conversion_full = CLASS.get_velocity_conversion(zs_full, cl = cl)
+data_desi = load_data(:DESI, zs_full, datadir = datadir, k_cuts = (q_min, Inf))
+F_bar_full = F_bar_desi[in.(F_bar_desi.z, Ref(zs_full)), :F_bar]
 
 # Calculate the mock prediction
-ps1d_raw = LyαTopEFT.solve_oneloop_and_project(pslin, D₊s, velocity_conversion, zs);
-ps1d_mock = LyαTopEFT.ps1d_eft(Float64, data_desi.qs, zs, ps1d_raw; bias_params = bias, nuissance_params = nuissance, F_bar = F_bar)
+ps1d_raw_full = LyαTopEFT.solve_oneloop_and_project(pslin, D₊s_full, velocity_conversion_full, zs_full);
+ps1d_mock_full = LyαTopEFT.ps1d_eft(Float64, data_desi.qs, zs_full, ps1d_raw_full; bias_params = bias, nuissance_params = nuissance, F_bar = F_bar_full)
 
 # Build data tuple using the DESI covariance
-data_mock = (; zs = zs, qs = data_desi.qs, P = ps1d_mock, P_vec = vec(ps1d_mock), σ = data_desi.σ, Σ = data_desi.Σ)
+data_mock_full = (; zs = zs_full, qs = data_desi.qs, P = ps1d_mock_full, P_vec = vecflattened(ps1d_mock_full), σ = data_desi.σ, Σ = data_desi.Σ)
 
-save_mock("mock_lcdm", data_mock, nothing, bias_nt, metals_nt, hcd_nt)
+save_mock("mock_lcdm", data_mock_full, nothing, bias_nt, metals_nt, hcd_nt)
 @info "Mock data saved"
+# %% Load mock with restricted length
+data_mock, _, _, _, _ = load_data(:MOCK, zs; datadir, k_cuts = (q_min, q_max));
 
 # %% Calculate illustrative fits for the plot
-qs = stack(collect(logrange(extrema(data_mock.qs[:, i])..., 1000) for i in eachindex(zs)))
+qs = [logrange(extrema(data_mock.qs[i])..., 1000) for i in eachindex(zs)]
+ps1d_raw = LyαTopEFT.solve_oneloop_and_project(pslin, D₊s, velocity_conversion, zs);
 # EFT-only
 ps1d_eft = let
     _mle = maximum_likelihood(
@@ -168,14 +175,14 @@ let
         # First plot
         lines!(
             ax1,
-            qs[:, i_z],
-            qs[:, i_z] .* ps1d_full[:, i_z];
+            qs[i_z],
+            qs[i_z] .* ps1d_full[i_z];
             color = Cycled(i_z),
         )
         lines!(
             ax1,
-            qs[:, i_z],
-            qs[:, i_z] .* ps1d_eft[:, i_z];
+            qs[i_z],
+            qs[i_z] .* ps1d_eft[i_z];
             color = Cycled(i_z),
             linestyle = :dot
         )
@@ -190,8 +197,8 @@ let
         # )
         scatter!(
             ax1,
-            data_mock.qs[:, i_z],
-            data_mock.qs[:, i_z] .* data_mock.P[:, i_z],
+            data_mock.qs[i_z],
+            data_mock.qs[i_z] .* data_mock.P[i_z],
             color = Cycled(i_z),
             strokecolor = :black,
             strokewidth = 0.2,
@@ -212,6 +219,54 @@ let
     # colgap!(f.layout, 5)
 
     save("$resultdir/02-mock-ps1d.pdf", f; backend = CairoMakie, pt_per_unit = 1.0)
+    f
+end
+
+# Full mock
+let
+    qsplot = [logrange(extrema(data_mock_full.qs[i])..., 1000) for i in eachindex(zs_full)]
+    ps1d_plot = LyαTopEFT.ps1d_eft(Float64, qsplot, zs_full, ps1d_raw_full; bias_params = bias, nuissance_params = nuissance, F_bar = F_bar_full)
+    f = Figure(size = (440, 250); fontsize = 11, palette = (color = cgrad(:batlow, length(zs_full); categorical = true),), linewidth = 1.0)
+    ax1 = Makie.Axis(
+        f[1, 1];
+        yscale = log10,
+        xlabel = L"k \quad \left[\mathrm{s}\,\mathrm{km}^{-1}\right]",
+        ylabel = L"k \; P_{\mathrm{1D}}(k)",
+        limits = ((0.0, 0.045), (1.0e-2, 1.0e0)),
+        yticks = [1.0e-2, 1.0e-1, 1.0e0],
+        yminorticksvisible = true, yminorgridvisible = true,
+        yminorticks = IntervalsBetween(9),
+    )
+
+    map(Iterators.reverse(enumerate(zs_full))) do (i_z, z)
+        lines!(
+            ax1,
+            qsplot[i_z],
+            qsplot[i_z] .* ps1d_plot[i_z];
+            color = Cycled(i_z),
+            linestyle = :solid
+        )
+        scatter!(
+            ax1,
+            data_mock_full.qs[i_z],
+            data_mock_full.qs[i_z] .* data_mock_full.P[i_z],
+            color = Cycled(i_z),
+            strokecolor = :black,
+            strokewidth = 0.2,
+            markersize = 3,
+        )
+    end
+
+    axislegend(
+        ax1,
+        [MarkerElement(marker = :circle, color = Cycled(i_z), strokecolor = :black, strokewidth = 0.5) for (i_z, z) in Iterators.reverse(enumerate(zs_full))],
+        [L"z = %$(string(z))" for z in reverse(zs_full)];
+        # ["Redshifts", "Lines"];
+        rowgap = 0, colgap = 3, nbanks = 2, position = :rb, titlesize = 9, labelsize = 9, orientation = :horizontal, gap = 0
+    )
+    # colgap!(f.layout, 5)
+
+    save("$resultdir/02-mock-ps1d-fr.pdf", f; backend = CairoMakie, pt_per_unit = 1.0)
     f
 end
 

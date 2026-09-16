@@ -31,6 +31,7 @@ corr_run_run = jldopen(joinpath(resultdir, "FIM-Asnsαsβs-gaussian=$(gaussian_a
 F_comp = jldopen(joinpath(resultdir, "FIM-Δ2starnstar-gaussian=$(gaussian_analysis).jld2"))["FIM"]
 corr_comp = jldopen(joinpath(resultdir, "FIM-Δ2starnstar-gaussian=$(gaussian_analysis).jld2"))["corr"]
 F_comp_run = jldopen(joinpath(resultdir, "FIM-Δ2starnstarαstar-gaussian=$(gaussian_analysis).jld2"))["FIM"]
+F_comp_fr = jldopen(joinpath(resultdir, "FIM-Δ2starnstar-fullrange-gaussian=$(gaussian_analysis).jld2"))["FIM"]
 
 @info "Read FIMs from files"
 
@@ -125,14 +126,14 @@ let
 
     pairplot(
         gs[1:4, 1:4],
-        PairPlots.Series(df_planck_run_run[!, [:Aₛ1e9, :nₛ, :αₛ, :βₛ]]; color = scenario_attrs[:planck][:color])
-            => (PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = scenario_attrs[:planck][:linestyle], linewidth = 1.5),),
         PairPlots.Series(df_run_run[!, [:Aₛ1e9, :nₛ, :αₛ, :βₛ]]; color = scenario_attrs[:conservative][:color])
             => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = scenario_attrs[:conservative][:linestyle], linewidth = 1.5), PairPlots.MarginDensity(bandwidth = 2, linestyle = scenario_attrs[:conservative][:linestyle], linewidth = 2), PairPlots.MarginQuantileText()),
         PairPlots.Series(df_run_run_moderate[!, [:Aₛ1e9, :nₛ, :αₛ, :βₛ]]; color = scenario_attrs[:moderate][:color])
             => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = scenario_attrs[:moderate][:linestyle], linewidth = 1.5), PairPlots.MarginDensity(bandwidth = 2, linestyle = scenario_attrs[:moderate][:linestyle], linewidth = 2), PairPlots.MarginQuantileText()),
         PairPlots.Series(df_run_run_aggressive[!, [:Aₛ1e9, :nₛ, :αₛ, :βₛ]]; color = scenario_attrs[:aggressive][:color])
             => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = scenario_attrs[:aggressive][:linestyle], linewidth = 1.5), PairPlots.MarginDensity(bandwidth = 2, linestyle = scenario_attrs[:aggressive][:linestyle], linewidth = 2), PairPlots.MarginQuantileText()),
+        PairPlots.Series(df_planck_run_run[!, [:Aₛ1e9, :nₛ, :αₛ, :βₛ]]; color = scenario_attrs[:planck][:color])
+            => (PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = scenario_attrs[:planck][:linestyle], linewidth = 1.5),),
         labels = Dict(
             :Aₛ1e9 => L"A_\mathrm{s} \cdot 10^9",
             :nₛ => L"n_\mathrm{s}",
@@ -235,6 +236,90 @@ let
         framevisible = false,
     )
     save(joinpath(resultdir, "06-pairplot-compressed-gaussian=$(gaussian_analysis).pdf"), f; pt_per_unit = scale)
+end
+# %% Analysis for compressed parameters for full DESI range of data
+
+@info "Analyzing compressed parameters"
+# Load DESI as reference
+df_comp_desi = DataFrame(rand(MvNormal(Vector(θ_comp[(:δΔ2star, :δnstar)]), Symmetric([0.032^2 (-0.1738 * 0.032 * 0.019); (-0.1738 * 0.032 * 0.019) 0.019^2])), 100_000)', ComponentArrays.labels(θ_comp[(:δΔ2star, :δnstar)]))
+
+F_prior_comp_fr = prior_to_fisher(ComponentMatrix(zeros(size(F_comp_fr)), ComponentArrays.getaxes(F_comp_fr)), prior_from_scenario(:conservative, θ_comp))
+F_prior_comp_fr_fix_all = prior_to_fisher(
+    ComponentMatrix(zeros(size(F_comp_fr)), ComponentArrays.getaxes(F_comp_fr)), merge_recursive(
+        LyαTopEFT.default_prior(), (;
+            bias = (;
+                α_β = Normal(θ_comp[:bias][:α_β], 1.0e-10),
+                γ_β = Normal(θ_comp[:bias][:γ_β], 1.0e-10),
+                α_F = Normal(θ_comp[:bias][:α_F], 1e-10),
+                γ_F = Normal(θ_comp[:bias][:γ_F], 1e-10),
+                α_ct = Normal(θ_comp[:bias][:α_ct], 1.0e-10),
+                γ_ct = Normal(θ_comp[:bias][:γ_ct], 1.0e-10),
+            ),
+            nuissance = (;
+                # log_f_HCD_LLS = Normal(θ_comp[:nuissance][:log_f_HCD_LLS], 0.2 * abs(θ_comp[:nuissance][:log_f_HCD_LLS])),
+            ),
+        )
+    )
+)
+F_prior_comp_fr_fix = prior_to_fisher(
+    ComponentMatrix(zeros(size(F_comp_fr)), ComponentArrays.getaxes(F_comp_fr)), merge_recursive(
+        LyαTopEFT.default_prior(), (;
+            bias = (;
+                α_β = Normal(θ_comp[:bias][:α_β], 1.0e-10),
+                γ_β = Normal(θ_comp[:bias][:γ_β], 1.0e-10),
+                # α_F = Normal(θ_comp[:bias][:α_F], 1e-10),
+                # γ_F = Normal(θ_comp[:bias][:γ_F], 1e-10),
+                α_ct = Normal(θ_comp[:bias][:α_ct], 1.0e-10),
+                γ_ct = Normal(θ_comp[:bias][:γ_ct], 1.0e-10),
+            ),
+            nuissance = (;
+                # log_f_HCD_LLS = Normal(θ_comp[:nuissance][:log_f_HCD_LLS], 0.2 * abs(θ_comp[:nuissance][:log_f_HCD_LLS])),
+            ),
+        )
+    )
+)
+
+df_comp_fr = sample_from_fisher(θ_comp, F_comp_fr; F_prior = F_prior_comp_fr, vars = (:δΔ2star, :δnstar))
+df_comp_fr_fix_all = sample_from_fisher(θ_comp, F_comp_fr; F_prior = F_prior_comp_fr_fix_all, vars = (:δΔ2star, :δnstar))
+df_comp_fr_fix = sample_from_fisher(θ_comp, F_comp_fr; F_prior = F_prior_comp_fr_fix, vars = (:δΔ2star, :δnstar))
+@info "Sampled from Fisher matrix"
+
+# %% Plotting compressed parameters for full DESI range of data
+let
+    scale = 440 / 600
+    f = Figure(size = (440 / scale, 440 / scale); fontsize = 11 / scale, linewidth = 1)
+
+    gs = GridLayout(f[1, 1])
+
+    pairplot(
+        gs[1:2, 1:2],
+        PairPlots.Series(df_comp_fr[!, [:δΔ2star, :δnstar]]; color = scenario_attrs[:conservative][:color])
+            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linewidth = 2, linestyle = scenario_attrs[:conservative][:linestyle]), PairPlots.MarginDensity(bandwidth = 2, linewidth = 2, linestyle = scenario_attrs[:conservative][:linestyle]), PairPlots.MarginQuantileText()),
+        PairPlots.Series(df_comp_fr_fix[!, [:δΔ2star, :δnstar]]; color = Makie.ColorSchemes.batlowS[2])
+            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linewidth = 2, linestyle = :solid), PairPlots.MarginDensity(bandwidth = 2, linewidth = 2, linestyle = :solid), PairPlots.MarginQuantileText()),
+        PairPlots.Series(df_comp_fr_fix_all[!, [:δΔ2star, :δnstar]]; color = Makie.ColorSchemes.batlowS[5])
+            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linewidth = 2, linestyle = :solid), PairPlots.MarginDensity(bandwidth = 2, linewidth = 2, linestyle = :solid), PairPlots.MarginQuantileText()),
+        PairPlots.Series(df_comp_desi[!, [:δΔ2star, :δnstar]]; color = :red)
+            => (PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linewidth = 2, linestyle = :dot), PairPlots.MarginDensity(bandwidth = 2, linewidth = 2, linestyle = :dot)),
+        labels = Dict(
+            :δΔ2star => L"\Delta\left(\Delta^2_\star\right)",
+            :δnstar => L"\Delta n_\star",
+        ),
+        bodyaxis = (xgridvisible = true, ygridvisible = true),
+        diagaxis = (xgridvisible = true, ygridvisible = true)
+    )
+    Legend(
+        gs[1, 2],
+        [[LineElement(; color = Makie.ColorSchemes.batlowS[5], linewidth = 2), LineElement(; color = Makie.ColorSchemes.batlowS[2], linewidth = 2), LineElement(; color = :red, linewidth = 2, linestyle = :dot)], [LineElement(; scenario_attrs[:conservative]..., linewidth = 2)]],
+        [["Fix EFT w/ flux", "Fix EFT w/o flux", "DESI (Chaves-Montero+26)"], ["Conservative"]],
+        [nothing, "Scenarios"],
+        tellwidth = false,
+        tellheight = false,
+        framevisible = false,
+        groupgap = 0,
+        titlegap = 0
+    )
+    save(joinpath(resultdir, "06-pairplot-compressed-fullrange-gaussian=$(gaussian_analysis).pdf"), f; pt_per_unit = scale)
 end
 
 # %% Create combined plot

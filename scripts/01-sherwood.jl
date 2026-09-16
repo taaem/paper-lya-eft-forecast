@@ -35,9 +35,9 @@ pslin = CLASS.ps_CLASS(kslin; cl = cl)
 # %% Load the sim
 @info "Loading simulation..."
 # q_max = 0.07
-data = load_data(:SHERWOOD, zs; datadir, q_cut = (q_min, q_max))
+data = load_data(:SHERWOOD, zs; datadir, k_cuts = (q_min, q_max))
 scale = 1 .* ((1 .+ zs) ./ 4) .^ 2.6
-data = merge(data, (; P = data.P .* scale', P_vec = vec(data.P .* scale'), σ = data.σ .* scale', Σ = Diagonal(vec(data.σ .* scale'))))
+data = merge(data, (; P = data.P .* scale, P_vec = vecflattened(data.P .* scale), σ = data.σ .* scale, Σ = Diagonal(vecflattened(data.σ .* scale))))
 @info "Simulation loaded"
 
 # %% Compute 1D PS
@@ -77,7 +77,7 @@ save_mode_diagnostic("01-sherwood-best-fit.txt", mle, ps1d, data; description = 
 
 # %% Plot the best-fit results
 let
-    qsplot = stack(collect(logrange(extrema(data.qs[:, i])..., 1000) for i in eachindex(zs)))
+    qsplot = [logrange(extrema(data.qs[i])..., 1000) for i in eachindex(zs)]
     params_bf = LyαTopEFT.BiasParameters(; NamedTuple(mle.params[@varname(bias)])...)
     ps1deft = LyαTopEFT.ps1d_eft(Float64, qsplot, zs, ps1d; bias_params = params_bf)
 
@@ -94,22 +94,22 @@ let
     )
     entries = map(Iterators.reverse(enumerate(zs))) do (i_z, z)
         _line = lines!(
-            qsplot[:, i_z],
-            scale[i_z] .* qsplot[:, i_z] .* ps1deft[:, i_z];
+            qsplot[i_z],
+            scale[i_z] .* qsplot[i_z] .* ps1deft[i_z];
             label = L"z = %$(string(z))",
             color = Cycled(i_z),
         )
         errorbars!(
-            data.qs[:, i_z],
-            scale[i_z] .* data.qs[:, i_z] .* data.P[:, i_z],
-            scale[i_z] .* data.qs[:, i_z] .* data.σ[:, i_z];
+            data.qs[i_z],
+            scale[i_z] .* data.qs[i_z] .* data.P[i_z],
+            scale[i_z] .* data.qs[i_z] .* data.σ[i_z];
             whiskerwidth = 5,
             linewidth = 0.5,
             color = :black
         )
         _scatter = scatter!(
-            data.qs[:, i_z],
-            scale[i_z] .* data.qs[:, i_z] .* data.P[:, i_z],
+            data.qs[i_z],
+            scale[i_z] .* data.qs[i_z] .* data.P[i_z],
             color = Cycled(i_z),
             strokecolor = :black,
             strokewidth = 0.5,

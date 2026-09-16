@@ -8,6 +8,7 @@ using JLD2
 using LinearAlgebra
 using PDMats
 using CSV
+using ArraysOfArrays
 # Plotting
 using LaTeXStrings
 using MathTeXEngine
@@ -67,32 +68,33 @@ function _load_DESI_DR1_QMLE(
     data = DataFrame(f[2])
     cov = read(f[4])
 
-    mask = in.(data.Z, Ref(zs))
+    # Redshift mask
+    redshift_cut = in.(data.Z, Ref(zs))
 
     # Apply k cuts: k > 1e-3 and k < 0.5π/Rz
     # Rz = c * Δλ_DESI / ((1+z) * λ_Lyα), with Δλ_DESI = 0.8 Å, λ_Lyα = 1216 Å
     c_kms = 2.998e5    # km/s
     Δλ_DESI = 0.8      # Å
     λ_Lyα = 1216.0     # Å
-    k_upper = min.(last(k_cuts), [0.5π * (1 + z) * λ_Lyα / (c_kms * Δλ_DESI) for z in data[mask, :Z]])
+    k_upper = min.(last(k_cuts), [0.5π * (1 + z) * λ_Lyα / (c_kms * Δλ_DESI) for z in data[:, :Z]])
     k_lower = first(k_cuts)
-    k_cut = (data[mask, :K] .> k_lower) .& (data[mask, :K] .< k_upper)
+    k_cut = (data[:, :K] .> k_lower) .& (data[:, :K] .< k_upper)
 
-    full_mask = findall(mask)[k_cut]
+    full_mask = redshift_cut .& k_cut
 
-    n_z = length(zs)
-    n_k = Int(sum(k_cut) / n_z)
+    z_col = data[full_mask, :Z]
+    parts = [count(==(z), z_col) for z in zs]
 
-    qs = reshape(data[full_mask, :K], n_k, n_z)
-    P = reshape(data[full_mask, :PLYA], n_k, n_z)
-    P_vec = vec(P) # Pre-calculate vectorial form to match Σ
-    σ = reshape(data[full_mask, :E_PK], n_k, n_z)
+    qs = partitioned(data[full_mask, :K], parts)
+    P = partitioned(data[full_mask, :PLYA], parts)
+    P_vec = vecflattened(P) # Pre-calculate vectorial form to match Σ
+    σ = partitioned(data[full_mask, :E_PK], parts)
     Σ = PDMat(Symmetric(cov[full_mask, full_mask])) # Pre-calculate decomposition
 
     return (; zs, qs, P, P_vec, σ, Σ)
 end
 
-function _load_SHERWOOD(zs, datadir; q_cut = (1.0e-3, 1.0e-1))
+function _load_SHERWOOD(zs, datadir; k_cuts = (1.0e-3, 1.0e-1))
     path = joinpath(datadir, "SHERWOOD")
 
     qs = nothing
@@ -112,25 +114,17 @@ function _load_SHERWOOD(zs, datadir; q_cut = (1.0e-3, 1.0e-1))
         σ[:, i] = data[:, 3]
     end
 
-    k_cut = (qs .> q_cut[1]) .& (qs .< q_cut[2])
-    n_z = length(zs)
-    n_k = sum(k_cut[:, 1])
+    mask = (qs .> k_cuts[1]) .& (qs .< k_cuts[2])
+    parts = eachcol(mask) .|> count
 
-    # Initialize cut arrays with the correct size
-    qs_cut = similar(qs, n_k, n_z)
-    P_cut = similar(P, n_k, n_z)
-    σ_cut = similar(σ, n_k, n_z)
+    # Build ragged arrays per redshift
+    qs_cut = partitioned(qs[mask], parts)
+    P_cut = partitioned(P[mask], parts)
+    σ_cut = partitioned(σ[mask], parts)
 
-    # Apply the mask to each redshift slice
-    for i in eachindex(zs)
-        qs_cut[:, i] = qs[k_cut[:, 1], i]
-        P_cut[:, i] = P[k_cut[:, 1], i]
-        σ_cut[:, i] = σ[k_cut[:, 1], i]
-    end
+    Σ = Diagonal(vecflattened(σ_cut) .^ 2)
 
-    Σ = Diagonal(vec(σ_cut) .^ 2)
-
-    return (; zs, qs = qs_cut, P = P_cut, P_vec = vec(P_cut), σ = σ_cut, Σ)
+    return (; zs, qs = qs_cut, P = P_cut, P_vec = vecflattened(P_cut), σ = σ_cut, Σ)
 end
 
 function _load_MOCK(zs, datadir; k_cuts = (1.0e-3, 2.8e-2), gaussian = false)
@@ -144,18 +138,17 @@ function _load_MOCK(zs, datadir; k_cuts = (1.0e-3, 2.8e-2), gaussian = false)
     cov = fh["cov"]
     mask = in.(df.z, Ref(zs)) .& (k_cuts[1] .<= df.k) .& (df.k .<= k_cuts[2])
 
-    n_z = length(zs)
-    n_k = Int(sum(mask) / n_z)
+    parts = [count(==(z), df[mask, :z]) for z in zs]
 
-    P = reshape(df[mask, :P], n_k, n_z)
-    qs = reshape(df[mask, :k], n_k, n_z)
-    σ = reshape(df[mask, :σ], n_k, n_z)
+    P = partitioned(df[mask, :P], parts)
+    qs = partitioned(df[mask, :k], parts)
+    σ = partitioned(df[mask, :σ], parts)
 
     Σ = (gaussian) ?
-        Diagonal(vec(σ) .^ 2) :
+        Diagonal(vecflattened(σ) .^ 2) :
         PDMat(cov[mask, mask])
 
-    return (; zs, qs = qs, P = P, P_vec = vec(P), σ = σ, Σ), fh["params"], fh["params_bias"], fh["params_metals"], fh["params_hcd"]
+    return (; zs, qs = qs, P = P, P_vec = vecflattened(P), σ = σ, Σ), fh["params"], fh["params_bias"], fh["params_metals"], fh["params_hcd"]
 end
 
 # %% Defaults
@@ -228,7 +221,7 @@ function fisher_computation(model, params, suffix)
 
     # Invert to get the covariance and correlation
     C = ComponentMatrix(inv(FIM), ComponentArrays.getaxes(params_flat)[1], ComponentArrays.getaxes(params_flat)[1])
-    σ = ComponentVector(sqrt.(diag(C)))
+    σ = ComponentVector(sqrt.(diag(C)), ComponentArrays.getaxes(params_flat)[1])
     corr = ComponentMatrix(C ./ σ ./ σ', ComponentArrays.getaxes(params_flat)[1], ComponentArrays.getaxes(params_flat)[1])
 
     # Save results
@@ -433,12 +426,14 @@ function sim_based_prior(sim_fit; fraction = 0.2, σ_floor = 0.01)
 end
 
 function prior_to_fisher(F::ComponentMatrix, prior::NamedTuple)
-    for outer in keys(first(ComponentArrays.getaxes(F)))
-        if F[outer, outer] isa Number
+    for out in keys(first(ComponentArrays.getaxes(F)))
+        if F[out, out] isa Number
             continue
         end
-        for inner in keys(first(ComponentArrays.getaxes(F[outer, outer])))
-            view(F, outer, outer)[inner, inner] = 1 / var(prior[outer][inner])
+        for inn in keys(first(ComponentArrays.getaxes(F[out, out])))
+            if prior[out][inn] isa Normal
+                view(F, out, out)[inn, inn] = 1 / var(prior[out][inn])
+            end
         end
     end
     return F
@@ -498,8 +493,8 @@ function save_mode_diagnostic(filename, mode_result, ps1d, data; description = "
         opt_args...
     )
 
-    χ² = sum((ps1d_bf .- data.P) .^ 2 ./ data.σ .^ 2)
-    dof = length(data.P) - length(mode_result.params)
+    χ² = sum(vecflattened(ps1d_bf .- data.P) .^ 2 ./ vecflattened(data.σ) .^ 2)
+    dof = sum(length.(data.P)) - length(mode_result.params)
 
     reduced_χ² = χ² / dof
     p_value = ccdf(Chisq(dof), χ²)

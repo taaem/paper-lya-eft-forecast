@@ -82,15 +82,14 @@ m_comp_run = LyαTopEFT.model_compressed(D₊s, velocity_conversion, transfer_sq
 FIM_comp_run, C_comp_run, σ_comp_run, corr_comp_run = fisher_computation(m_comp_run, params_comp_run_nt, "Δ2starnstarαstar-gaussian=$(gaussian_analysis)")
 @info "FIM computed and saved"
 
-# Let's try something on real data maybe?
-# data_desi = load_data(:DESI, zs, datadir = datadir; k_cuts = (q_min, q_max))
-# vars = [:δΔ2star, :δnstar, :δαstar]
-# _θ_planck = [mean(df[!, c]) for c in vars]
-# _cov_planck = Symmetric(cov(Matrix(df[!, vars])))
-# df[!, :Aₛ] = df[!, :Aₛ1e9] * 1.0e-9
-# _model_desi = fix(
-#     LyαTopEFT.model_compressed(
-#         D₊s_planck, velocity_conversion_planck, transfer_square_planck, data_desi;
-#         F_bar, fid_params = fiducial_params, prior_compressed = MvNormal(_θ_planck, _cov_planck)
-#     ), @varname(θ[3]) => 0.0
-# )
+# %% Full DESI range
+@info "Computing FIM for the full range in compressed parameters..."
+zs_fr = [2.2, 2.4, 2.6, 2.8, 3.0, 3.2, 3.4, 3.6, 3.8, 4.0, 4.2]
+D₊s_fr = CLASS.growth_CLASS(zs_fr, cl = cl)
+velocity_conversion_fr = CLASS.get_velocity_conversion(zs_fr, cl = cl)
+data_mock_fr, _, _, _, _ = load_data(:MOCK, zs_fr, datadir = datadir; k_cuts = (q_min, Inf), gaussian = gaussian_analysis)
+F_bar_fr = F_bar_desi[in.(F_bar_desi.z, Ref(zs_fr)), :F_bar]
+
+m_comp_fr = fix(LyαTopEFT.model_compressed(D₊s_fr, velocity_conversion_fr, transfer_square, data_mock_fr; F_bar = F_bar_fr, fid_params = fiducial_params), (; δαstar = 0.0))
+FIM_comp_fr, C_comp_fr, σ_comp_fr, corr_comp_fr = fisher_computation(m_comp_fr, params_comp_nt, "Δ2starnstar-fullrange-gaussian=$(gaussian_analysis)")
+@info "FIM computed and saved"
