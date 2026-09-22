@@ -250,13 +250,13 @@ F_prior_comp_fr_fix_all = prior_to_fisher(
             bias = (;
                 α_β = Normal(θ_comp[:bias][:α_β], 1.0e-10),
                 γ_β = Normal(θ_comp[:bias][:γ_β], 1.0e-10),
-                α_F = Normal(θ_comp[:bias][:α_F], 1e-10),
-                γ_F = Normal(θ_comp[:bias][:γ_F], 1e-10),
+                α_F = Normal(θ_comp[:bias][:α_F], 1.0e-10),
+                γ_F = Normal(θ_comp[:bias][:γ_F], 1.0e-10),
                 α_ct = Normal(θ_comp[:bias][:α_ct], 1.0e-10),
                 γ_ct = Normal(θ_comp[:bias][:γ_ct], 1.0e-10),
             ),
             nuissance = (;
-                # log_f_HCD_LLS = Normal(θ_comp[:nuissance][:log_f_HCD_LLS], 0.2 * abs(θ_comp[:nuissance][:log_f_HCD_LLS])),
+                log_f_HCD_LLS = Normal(θ_comp[:nuissance][:log_f_HCD_LLS], 1.0e-10 * abs(θ_comp[:nuissance][:log_f_HCD_LLS])),
             ),
         )
     )
@@ -265,15 +265,15 @@ F_prior_comp_fr_fix = prior_to_fisher(
     ComponentMatrix(zeros(size(F_comp_fr)), ComponentArrays.getaxes(F_comp_fr)), merge_recursive(
         LyαTopEFT.default_prior(), (;
             bias = (;
-                α_β = Normal(θ_comp[:bias][:α_β], 1.0e-10),
-                γ_β = Normal(θ_comp[:bias][:γ_β], 1.0e-10),
+                α_β = Normal(θ_comp[:bias][:α_β], 1.0e-1),
+                γ_β = Normal(θ_comp[:bias][:γ_β], 1.0e-1),
                 # α_F = Normal(θ_comp[:bias][:α_F], 1e-10),
                 # γ_F = Normal(θ_comp[:bias][:γ_F], 1e-10),
-                α_ct = Normal(θ_comp[:bias][:α_ct], 1.0e-10),
-                γ_ct = Normal(θ_comp[:bias][:γ_ct], 1.0e-10),
+                α_ct = Normal(θ_comp[:bias][:α_ct], 1.0),
+                γ_ct = Normal(θ_comp[:bias][:γ_ct], 1.0),
             ),
             nuissance = (;
-                # log_f_HCD_LLS = Normal(θ_comp[:nuissance][:log_f_HCD_LLS], 0.2 * abs(θ_comp[:nuissance][:log_f_HCD_LLS])),
+                log_f_HCD_LLS = Normal(θ_comp[:nuissance][:log_f_HCD_subDLA], 0.1 * abs(θ_comp[:nuissance][:log_f_HCD_subDLA])),
             ),
         )
     )
@@ -395,7 +395,7 @@ let
         yticklabelsize = 9,
         xticklabelsize = 9,
     )
-    mask = [i > j for i in 1:n_params, j in 1:n_params]
+    mask = [i >= j for i in 1:n_params, j in 1:n_params]
     corr_run_mask = Matrix(corr_run) .* mask
     corr_run_mask[.!mask] .= NaN
     hm = heatmap!(
@@ -406,9 +406,9 @@ let
         nan_color = :white
     )
     for i in 1:n_params
-        for j in 1:(i - 1)
+        for j in 1:i
             i_rev = n_params - i + 1
-            if abs(corr_run_mask[i, j]) >= 0.3
+            if abs(corr_run_mask[i, j]) >= 0.4
                 text!(
                     ax, j, i_rev,
                     text = string(round(corr_run_mask[i, j], digits = 2)),
@@ -436,7 +436,7 @@ let
     )
     hm2 = heatmap!(ax, V_run, colormap = :vik, colorrange = (-1, 1))
     for i in eachindex(λ_run), j in eachindex(λ_run)
-        if abs(V_run[j, i]) >= 0.3
+        if abs(V_run[j, i]) >= 0.4
             text!(
                 ax, j, i,
                 text = string(round(V_run[j, i], digits = 2)),
@@ -474,7 +474,7 @@ let
         yticklabelsize = 9,
         xticklabelsize = 9,
     )
-    mask = [i > j for i in 1:n_params, j in 1:n_params]
+    mask = [i >= j for i in 1:n_params, j in 1:n_params]
     corr_run_run_mask = Matrix(corr_run_run) .* mask
     corr_run_run_mask[.!mask] .= NaN
     hm = heatmap!(
@@ -485,9 +485,9 @@ let
         nan_color = :white
     )
     for i in 1:n_params
-        for j in 1:(i - 1)
+        for j in 1:i
             i_rev = n_params - i + 1
-            if abs(corr_run_run_mask[i, j]) >= 0.3
+            if abs(corr_run_run_mask[i, j]) >= 0.4
                 text!(
                     ax, j, i_rev,
                     text = string(round(corr_run_run_mask[i, j], digits = 2)),
@@ -515,7 +515,7 @@ let
     )
     hm2 = heatmap!(ax, V_run_run, colormap = :vik, colorrange = (-1, 1))
     for i in eachindex(λ_run_run), j in eachindex(λ_run_run)
-        if abs(V_run_run[j, i]) >= 0.3
+        if abs(V_run_run[j, i]) >= 0.4
             text!(
                 ax, j, i,
                 text = string(round(V_run_run[j, i], digits = 2)),

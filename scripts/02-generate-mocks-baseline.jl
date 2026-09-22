@@ -482,7 +482,7 @@ let
         xticklabelrotation = 45,
         yticks = (1:n_vars, reverse(var_names)),
     )
-    mask = [i > j for i in 1:n_vars, j in 1:n_vars]
+    mask = [i >= j for i in 1:n_vars, j in 1:n_vars]
     corr_mask = Matrix(corr_mock) .* mask
     corr_mask[.!mask] .= NaN
     hm = heatmap!(
@@ -493,9 +493,9 @@ let
         nan_color = :white
     )
     for i in 1:n_vars
-        for j in 1:(i - 1)
+        for j in 1:i
             i_rev = n_vars - i + 1
-            if abs(corr_mock[j, i]) >= 0.3
+            if abs(corr_mock[j, i]) >= 0.4
                 text!(
                     ax, j, i_rev,
                     text = string(round(corr_mock[j, i], digits = 2)),

@@ -39,8 +39,9 @@ let
     # Mark the data region
     # p_data, _ = [vlines!(ax, extremum, color = Cycled(6), linestyle = :dash, label = L"data limits") for extremum in 1 ./ extrema(data_mock.qs .* velocity_conversion')]
     # vlines!(ax, last(1 ./ extrema(data_mock.qs .* velocity_conversion')), color = Cycled(6), linestyle = :dash)
+    data_spans = [extrema(data_mock.qs[i] * velocity_conversion[i]) for i in eachindex(zs)]
     p_data = vspan!(
-        ax, 1 ./ extrema(data_mock.qs .* velocity_conversion')[1], 1 ./ extrema(data_mock.qs .* velocity_conversion')[2];
+        ax, data_spans .|> first |> minimum |> inv, data_spans .|> last |> maximum |> inv;
         color = Makie.ColorSchemes.batlowS[2], alpha = 0.5
     )
 
