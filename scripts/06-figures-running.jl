@@ -243,47 +243,31 @@ end
 # Load DESI as reference
 df_comp_desi = DataFrame(rand(MvNormal(Vector(θ_comp[(:δΔ2star, :δnstar)]), Symmetric([0.032^2 (-0.1738 * 0.032 * 0.019); (-0.1738 * 0.032 * 0.019) 0.019^2])), 100_000)', ComponentArrays.labels(θ_comp[(:δΔ2star, :δnstar)]))
 
-F_prior_comp_fr = prior_to_fisher(ComponentMatrix(zeros(size(F_comp_fr)), ComponentArrays.getaxes(F_comp_fr)), prior_from_scenario(:conservative, θ_comp))
-F_prior_comp_fr_fix_all = prior_to_fisher(
-    ComponentMatrix(zeros(size(F_comp_fr)), ComponentArrays.getaxes(F_comp_fr)), merge_recursive(
-        LyαTopEFT.default_prior(), (;
-            bias = (;
-                α_β = Normal(θ_comp[:bias][:α_β], 1.0e-10),
-                γ_β = Normal(θ_comp[:bias][:γ_β], 1.0e-10),
-                α_F = Normal(θ_comp[:bias][:α_F], 1.0e-10),
-                γ_F = Normal(θ_comp[:bias][:γ_F], 1.0e-10),
-                α_ct = Normal(θ_comp[:bias][:α_ct], 1.0e-10),
-                γ_ct = Normal(θ_comp[:bias][:γ_ct], 1.0e-10),
-            ),
-            nuissance = (;
-                log_f_HCD_LLS = Normal(θ_comp[:nuissance][:log_f_HCD_LLS], 1.0e-10 * abs(θ_comp[:nuissance][:log_f_HCD_LLS])),
-            ),
-        )
-    )
+F_prior_comp_fr_conservative = prior_to_fisher(
+    ComponentMatrix(zeros(size(F_comp_fr)), ComponentArrays.getaxes(F_comp_fr)), prior_from_scenario(:conservative, params_comp_nt)
 )
-F_prior_comp_fr_fix = prior_to_fisher(
-    ComponentMatrix(zeros(size(F_comp_fr)), ComponentArrays.getaxes(F_comp_fr)), merge_recursive(
-        LyαTopEFT.default_prior(), (;
-            bias = (;
-                α_β = Normal(θ_comp[:bias][:α_β], 1.0e-1),
-                γ_β = Normal(θ_comp[:bias][:γ_β], 1.0e-1),
-                # α_F = Normal(θ_comp[:bias][:α_F], 1e-10),
-                # γ_F = Normal(θ_comp[:bias][:γ_F], 1e-10),
-                α_ct = Normal(θ_comp[:bias][:α_ct], 1.0),
-                γ_ct = Normal(θ_comp[:bias][:γ_ct], 1.0),
-            ),
-            nuissance = (;
-                log_f_HCD_LLS = Normal(θ_comp[:nuissance][:log_f_HCD_subDLA], 0.1 * abs(θ_comp[:nuissance][:log_f_HCD_subDLA])),
-            ),
-        )
-    )
+F_prior_comp_fr_moderate = prior_to_fisher(
+    ComponentMatrix(zeros(size(F_comp_fr)), ComponentArrays.getaxes(F_comp_fr)), prior_from_scenario(:moderate, params_comp_nt)
+)
+F_prior_comp_fr_aggressive = prior_to_fisher(
+    ComponentMatrix(zeros(size(F_comp_fr)), ComponentArrays.getaxes(F_comp_fr)), prior_from_scenario(:aggressive, params_comp_nt)
 )
 
-df_comp_fr = sample_from_fisher(θ_comp, F_comp_fr; F_prior = F_prior_comp_fr, vars = (:δΔ2star, :δnstar))
-df_comp_fr_fix_all = sample_from_fisher(θ_comp, F_comp_fr; F_prior = F_prior_comp_fr_fix_all, vars = (:δΔ2star, :δnstar))
-df_comp_fr_fix = sample_from_fisher(θ_comp, F_comp_fr; F_prior = F_prior_comp_fr_fix, vars = (:δΔ2star, :δnstar))
-@info "Sampled from Fisher matrix"
-
+df_comp_fr_conservative = sample_from_fisher(θ_comp, F_comp_fr; F_prior = F_prior_comp_fr_conservative, vars = (:δΔ2star, :δnstar, :nuissance))
+df_comp_fr_moderate = sample_from_fisher(θ_comp, F_comp_fr; F_prior = F_prior_comp_fr_moderate, vars = (:δΔ2star, :δnstar, :nuissance))
+df_comp_fr_aggressive = sample_from_fisher(θ_comp, F_comp_fr; F_prior = F_prior_comp_fr_aggressive, vars = (:δΔ2star, :δnstar, :nuissance))
+@info "Sampled"
+# %% Cut away samples outside prior range for the nuissance parameters
+default_priors = LyαTopEFT.default_prior_nuissance()
+for (k, v) in pairs(default_priors)
+    if Symbol("nuissance.$k") in propertynames(df_comp_fr_conservative)
+        upper = v.b
+        # Enforce prior
+        df_comp_fr_conservative = filter(r -> v.a .<= r["nuissance.$k"] .<= upper, df_comp_fr_conservative)
+        df_comp_fr_moderate = filter(r -> v.a .<= r["nuissance.$k"] .<= upper, df_comp_fr_moderate)
+        df_comp_fr_aggressive = filter(r -> v.a .<= r["nuissance.$k"] .<= upper, df_comp_fr_aggressive)
+    end
+end
 # %% Plotting compressed parameters for full DESI range of data
 let
     scale = 440 / 600
@@ -293,12 +277,12 @@ let
 
     pairplot(
         gs[1:2, 1:2],
-        PairPlots.Series(df_comp_fr[!, [:δΔ2star, :δnstar]]; color = scenario_attrs[:conservative][:color])
-            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linewidth = 2, linestyle = scenario_attrs[:conservative][:linestyle]), PairPlots.MarginDensity(bandwidth = 2, linewidth = 2, linestyle = scenario_attrs[:conservative][:linestyle]), PairPlots.MarginQuantileText()),
-        PairPlots.Series(df_comp_fr_fix[!, [:δΔ2star, :δnstar]]; color = Makie.ColorSchemes.batlowS[2])
-            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linewidth = 2, linestyle = :solid), PairPlots.MarginDensity(bandwidth = 2, linewidth = 2, linestyle = :solid), PairPlots.MarginQuantileText()),
-        PairPlots.Series(df_comp_fr_fix_all[!, [:δΔ2star, :δnstar]]; color = Makie.ColorSchemes.batlowS[5])
-            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linewidth = 2, linestyle = :solid), PairPlots.MarginDensity(bandwidth = 2, linewidth = 2, linestyle = :solid), PairPlots.MarginQuantileText()),
+        PairPlots.Series(df_comp_fr_conservative[!, ["δΔ2star", "δnstar"]]; color = scenario_attrs[:conservative][:color])
+            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linewidth = 1, linestyle = scenario_attrs[:conservative][:linestyle]), PairPlots.MarginDensity(bandwidth = 2, linewidth = 2, linestyle = scenario_attrs[:conservative][:linestyle]), PairPlots.MarginQuantileText()),
+        PairPlots.Series(df_comp_fr_moderate[!, ["δΔ2star", "δnstar"]]; color = scenario_attrs[:moderate][:color])
+            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linewidth = 1, linestyle = :solid), PairPlots.MarginDensity(bandwidth = 2, linewidth = 2, linestyle = :solid), PairPlots.MarginQuantileText()),
+        PairPlots.Series(df_comp_fr_aggressive[!, ["δΔ2star", "δnstar"]]; color = scenario_attrs[:aggressive][:color])
+            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linewidth = 1, linestyle = :solid), PairPlots.MarginDensity(bandwidth = 2, linewidth = 2, linestyle = :solid), PairPlots.MarginQuantileText()),
         PairPlots.Series(df_comp_desi[!, [:δΔ2star, :δnstar]]; color = :red)
             => (PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linewidth = 2, linestyle = :dot), PairPlots.MarginDensity(bandwidth = 2, linewidth = 2, linestyle = :dot)),
         labels = Dict(
@@ -310,8 +294,8 @@ let
     )
     Legend(
         gs[1, 2],
-        [[LineElement(; color = Makie.ColorSchemes.batlowS[5], linewidth = 2), LineElement(; color = Makie.ColorSchemes.batlowS[2], linewidth = 2), LineElement(; color = :red, linewidth = 2, linestyle = :dot)], [LineElement(; scenario_attrs[:conservative]..., linewidth = 2)]],
-        [["Fix EFT w/ flux", "Fix EFT w/o flux", "DESI (Chaves-Montero+26)"], ["Conservative"]],
+        [[LineElement(; color = :red, linewidth = 2, linestyle = :dot)], [LineElement(; scenario_attrs[:conservative]..., linewidth = 2), LineElement(; scenario_attrs[:moderate]..., linewidth = 2), LineElement(; scenario_attrs[:aggressive]..., linewidth = 2)]],
+        [["DESI (Chaves-Montero+26)"], ["Conservative", "Moderate", "Aggressive"]],
         [nothing, "Scenarios"],
         tellwidth = false,
         tellheight = false,

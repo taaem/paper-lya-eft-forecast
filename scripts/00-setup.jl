@@ -16,6 +16,7 @@ using CairoMakie
 using PairPlots
 # Statistics
 using Turing
+using FlexiChains
 using OptimizationOptimJL
 using StatsBase
 using Distributions
@@ -335,8 +336,7 @@ function sample_from_planck(θ, run_run = false)
             planck_likfile;
             skipto = run_run ? 6 : 7, header = run_run ? 5 : 6,
             delim = " ", ignorerepeated = true,
-            types = [String, Float64, Float64, Float64, Float64, Float64, String, String, String],
-            silencewarnings = true,
+            on_error = :collect,
         )
     )
     planck_bf = ComponentVector(planck_lik[!, :bestfit], ComponentArrays.Axis(Symbol.(planck_lik[!, :parameter])))
@@ -440,10 +440,16 @@ function prior_to_fisher(F::ComponentMatrix, prior::NamedTuple)
 end
 
 function prior_from_scenario(scenario::Symbol, fit)
+    default = LyαTopEFT.default_prior()
     prior = if scenario == :conservative
         (;
             bias = (;),
-            nuissance = (;),
+            nuissance = (;
+                log_f_HCD_LLS = Normal(fit[:nuissance][:log_f_HCD_LLS], abs(support(default[:nuissance][:log_f_HCD_LLS]).ub - fit[:nuissance][:log_f_HCD_LLS])),
+                log_f_HCD_subDLA = Normal(fit[:nuissance][:log_f_HCD_subDLA], abs(support(default[:nuissance][:log_f_HCD_subDLA]).ub - fit[:nuissance][:log_f_HCD_subDLA])),
+                log_f_HCD_smallDLA = Normal(fit[:nuissance][:log_f_HCD_smallDLA], abs(support(default[:nuissance][:log_f_HCD_smallDLA]).ub - fit[:nuissance][:log_f_HCD_smallDLA])),
+                log_f_HCD_largeDLA = Normal(fit[:nuissance][:log_f_HCD_largeDLA], abs(support(default[:nuissance][:log_f_HCD_largeDLA]).ub - fit[:nuissance][:log_f_HCD_largeDLA])),
+            ),
         )
     elseif scenario == :moderate
         (;
@@ -453,7 +459,12 @@ function prior_from_scenario(scenario::Symbol, fit)
                 α_ct = Normal(fit[:bias][:α_ct], 1.0 * abs(fit[:bias][:α_ct])),
                 γ_ct = Normal(fit[:bias][:γ_ct], 1.0 * abs(fit[:bias][:γ_ct])),
             ),
-            nuissance = (;),
+            nuissance = (;
+                log_f_HCD_LLS = Normal(fit[:nuissance][:log_f_HCD_LLS], abs(support(default[:nuissance][:log_f_HCD_LLS]).ub - fit[:nuissance][:log_f_HCD_LLS])),
+                log_f_HCD_subDLA = Normal(fit[:nuissance][:log_f_HCD_subDLA], abs(support(default[:nuissance][:log_f_HCD_subDLA]).ub - fit[:nuissance][:log_f_HCD_subDLA])),
+                log_f_HCD_smallDLA = Normal(fit[:nuissance][:log_f_HCD_smallDLA], abs(support(default[:nuissance][:log_f_HCD_smallDLA]).ub - fit[:nuissance][:log_f_HCD_smallDLA])),
+                log_f_HCD_largeDLA = Normal(fit[:nuissance][:log_f_HCD_largeDLA], abs(support(default[:nuissance][:log_f_HCD_largeDLA]).ub - fit[:nuissance][:log_f_HCD_largeDLA])),
+            ),
         )
     elseif scenario == :aggressive
         (;
@@ -464,14 +475,14 @@ function prior_from_scenario(scenario::Symbol, fit)
                 γ_ct = Normal(fit[:bias][:γ_ct], 1.0 * abs(fit[:bias][:γ_ct])),
             ),
             nuissance = (;
-                log_f_HCD_LLS = Normal(fit[:nuissance][:log_f_HCD_LLS], 1.0),
-                log_f_HCD_subDLA = Normal(fit[:nuissance][:log_f_HCD_subDLA], 1.0),
-                log_f_HCD_smallDLA = Normal(fit[:nuissance][:log_f_HCD_smallDLA], 1.0),
-                log_f_HCD_largeDLA = Normal(fit[:nuissance][:log_f_HCD_largeDLA], 1.0),
+                log_f_HCD_LLS = Normal(fit[:nuissance][:log_f_HCD_LLS], 0.35),
+                log_f_HCD_subDLA = Normal(fit[:nuissance][:log_f_HCD_subDLA], 1.3),
+                log_f_HCD_smallDLA = Normal(fit[:nuissance][:log_f_HCD_smallDLA], 0.2),
+                log_f_HCD_largeDLA = Normal(fit[:nuissance][:log_f_HCD_largeDLA], 0.9),
             ),
         )
     end
-    return merge_recursive(LyαTopEFT.default_prior(), prior)
+    return merge_recursive(default, prior)
 end
 
 """

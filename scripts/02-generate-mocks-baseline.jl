@@ -408,25 +408,24 @@ let
 
     ax5 = Makie.Axis(f[3, 1:2]; title = L"C_\text{HCD}")
     lines!(
-        ax5, qs, LyαTopEFT.hcd_correction.(
-            qs, z1; params = nuissance
-        )[:, 1], label = L"z = %$z1", color = c1
+        ax5, qs,
+        LyαTopEFT.hcd_correction.(
+            qs, Ref(LyαTopEFT.compute_hcd_params(z1, nuissance))
+        ), label = L"z = %$z1", color = c1
     )
     linestyles = [:dot, :dash, :dashdot, :dashdotdot]
     hcds = [:f_HCD_LLS, :f_HCD_subDLA, :f_HCD_smallDLA, :f_HCD_largeDLA]
     for (i, sym) in enumerate(hcds)
+        hcd_params = LyαTopEFT.compute_hcd_params(z1, LyαTopEFT.NuissanceParameters{Float64}(; sym => getproperty(nuissance, sym)))
         lines!(
-            ax5, qs, LyαTopEFT.hcd_correction.(
-                qs, z1; params = LyαTopEFT.NuissanceParameters{Float64}(; sym => getproperty(nuissance, sym))
-            )[:, 1], color = c1, alpha = 0.5, linestyle = linestyles[i], linewidth = 1
+            ax5, qs, LyαTopEFT.hcd_correction.(qs, Ref(hcd_params)), color = c1, alpha = 0.5, linestyle = linestyles[i], linewidth = 1
         )
     end
     lines!(
-        ax5, qs, last.(
-            LyαTopEFT.hcd_correction.(
-                qs, z2; params = nuissance
-            )
-        )[:, 1], label = L"z = %$z2", color = c2
+        ax5, qs,
+        LyαTopEFT.hcd_correction.(
+            qs, Ref(LyαTopEFT.compute_hcd_params(z2, nuissance))
+        ), label = L"z = %$z2", color = c2
     )
     # for (i, sym) in enumerate(hcds)
     #     lines!(

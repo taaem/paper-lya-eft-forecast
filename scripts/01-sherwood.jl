@@ -34,10 +34,10 @@ pslin = CLASS.ps_CLASS(kslin; cl = cl)
 
 # %% Load the sim
 @info "Loading simulation..."
-# q_max = 0.07
+# q_max = 0.042
 data = load_data(:SHERWOOD, zs; datadir, k_cuts = (q_min, q_max))
 scale = 1 .* ((1 .+ zs) ./ 4) .^ 2.6
-data = merge(data, (; P = data.P .* scale, P_vec = vecflattened(data.P .* scale), σ = data.σ .* scale, Σ = Diagonal(vecflattened(data.σ .* scale))))
+data = merge(data, (; P = data.P .* scale, P_vec = vecflattened(data.P .* scale), σ = data.σ .* scale, Σ = PDMat(Diagonal(vecflattened(data.σ .* scale)))))
 @info "Simulation loaded"
 
 # %% Compute 1D PS
@@ -124,5 +124,6 @@ let
         rowgap = 0, nbanks = 2, position = :rb, labelsize = 9, orientation = :horizontal
     )
     save(joinpath(resultdir, "01-sherwood-ps1d.pdf"), f; backend = CairoMakie, pt_per_unit = 1.0)
+    f
 end
 @info "Plot saved"

@@ -22,6 +22,7 @@ using ForwardDiff
 using CurveFit
 using LaTeXStrings
 using ArraysOfArrays
+using PDMats
 
 # Pivot scale of redshift evolution for bias parameters
 const Z_PIVOT = 3.0
@@ -317,27 +318,35 @@ function metal_correction(
     return multiplicative, additive
 end
 
+# Calculate the HCD correction as in Chaves-Montero, J. et al. (2026) “Cosmological analysis of the DESI DR1 Lyman alpha 1D power spectrum.” arXiv. Available at: https://doi.org/10.48550/arXiv.2601.21432.
 const HCD_PARAMS = (;
-    LLS = (a₀ = 2.2001, a₁ = 0.0134, b₀ = 36.449, b₁ = -0.0674),
-    subDLA = (a₀ = 1.5083, a₁ = 0.0994, b₀ = 81.388, b₁ = -0.2287),
-    smallDLA = (a₀ = 1.1415, a₁ = 0.0937, b₀ = 162.95, b₁ = 0.0126),
-    largeDLA = (a₀ = 0.8633, a₁ = 0.2943, b₀ = 429.58, b₁ = -0.4964),
+    f_HCD_LLS = (a₀ = 2.2001, a₁ = 0.0134, b₀ = 36.449, b₁ = -0.0674),
+    f_HCD_subDLA = (a₀ = 1.5083, a₁ = 0.0994, b₀ = 81.388, b₁ = -0.2287),
+    f_HCD_smallDLA = (a₀ = 1.1415, a₁ = 0.0937, b₀ = 162.95, b₁ = 0.0126),
+    f_HCD_largeDLA = (a₀ = 0.8633, a₁ = 0.2943, b₀ = 429.58, b₁ = -0.4964),
 )
 
-# Calculate the HCD correction as in Chaves-Montero, J. et al. (2026) “Cosmological analysis of the DESI DR1 Lyman alpha 1D power spectrum.” arXiv. Available at: https://doi.org/10.48550/arXiv.2601.21432.
+const HCD_FIELDS = propertynames(HCD_PARAMS)
+
+@inline function compute_hcd_params(z, params)
+    return map(HCD_FIELDS) do sym
+        p = getfield(HCD_PARAMS, sym)
+        a = p.a₀ * ((1 + z) / 3)^p.a₁
+        b = p.b₀ * ((1 + z) / 3)^p.b₁
+        f = getfield(params, sym)
+        return (f, a, b)
+    end
+end
+
 function hcd_correction(
         k_parallel::T,
-        z;
-        params::NuissanceParameters = NuissanceParameters{T}()
+        hcd_params
     ) where {T}
 
     C_HCD = one(T)
 
-    for (n, p) in pairs(HCD_PARAMS)
-        a = p.a₀ * ((1 + z) / T(3))^p.a₁
-        b = p.b₀ * ((1 + z) / T(3))^p.b₁
-        f_HCD = getfield(params, Symbol("f_HCD_", n))
-        C_HCD += f_HCD * (a * exp(b * k_parallel) - one(T))^(-2)
+    for (f, a, b) in hcd_params
+        C_HCD += f * (a * exp(b * k_parallel) - one(T))^(-2)
     end
 
     return C_HCD
@@ -371,6 +380,7 @@ function ps1d_eft!(
         β = bias_β(z, bias_params)
         A = bias_A(z, bias_params)
         ct = counterterm_ct(z, bias_params)
+        hcd_params = compute_hcd_params(z, nuissance_params)
 
         _ks = ks[i_z]
         _out = out[i_z]
@@ -379,7 +389,7 @@ function ps1d_eft!(
 
             # Compute the k-dependent factors for the model
             mc_factor, mc_add = metal_correction(k, z; params = nuissance_params, F_bar = F_bar[i_z])
-            hcd_factor = hcd_correction(k, z; params = nuissance_params)
+            hcd_factor = hcd_correction(k, hcd_params)
             thermal_factor = thermal_broadening(k, z)
 
             # Combine all factors to compute the EFT power spectrum
@@ -624,7 +634,7 @@ Turing model for the Lyα forest 1D power spectrum using the EFT approach in ΛC
         F_bar = F_bar,
     )
 
-    data.P_vec ~ MvNormal(vecflattened(res), data.Σ)
+    data.P_vec ~ MvNormalFast(vecflattened(res), data.Σ)
     return nothing
 end
 
@@ -751,7 +761,7 @@ Turing model for the Lyα forest 1D power spectrum using the EFT approach in ΛC
     )
 
     # Likelihood
-    data.P_vec ~ MvNormal(vecflattened(res), data.Σ)
+    data.P_vec ~ MvNormalFast(vecflattened(res), data.Σ)
     return nothing
 end
 
@@ -828,7 +838,7 @@ end
 #     )
 
 #     # Likelihood
-#     data.P_vec ~ MvNormal(vecflattened(res), data.Σ)
+#     data.P_vec ~ MvNormalFast(vecflattened(res), data.Σ)
 #     return nothing
 # end
 
@@ -939,7 +949,7 @@ Turing model for the Lyα forest 1D power spectrum using the EFT approach in ΛC
     )
 
     # Likelihood
-    data.P_vec ~ MvNormal(vecflattened(res), data.Σ)
+    data.P_vec ~ MvNormalFast(vecflattened(res), data.Σ)
 
     # Record Δstar, nstar at the Lyman-α scale using Turings observe
     # compressed_params = extract_compressed_parameters(pslin, data.zs, D₊s, velocity_conversion)
@@ -953,8 +963,8 @@ end
 
 function default_prior_ΛαCDM_compressed()
     return (;
-        δΔ2star = Uniform(-0.3, 0.3),
-        δnstar = Uniform(-0.5, 0.5),
+        δΔ2star = Uniform(-0.2, 1.0),
+        δnstar = Uniform(-0.3, 0.3),
         δαstar = Uniform(-0.5, 0.5),
     )
 end
@@ -1032,6 +1042,7 @@ end
 
     # Likelihood
     data.P_vec ~ MvNormal(vecflattened(res), data.Σ)
+    data.P_vec ~ MvNormalFast(vecflattened(res), data.Σ)
 end
 
 """
@@ -1058,6 +1069,12 @@ function BiasParameters(nt::NamedTuple)
     filtered = filter_nt(BiasParameters, nt)
     T = promote_type(typeof.(values(filtered))...)
     return BiasParameters{T}(; filtered...)
+end
+
+# Taken from https://github.com/JuliaStats/Distributions.jl/issues/1964
+function MvNormalFast(μ::AbstractVector{<:Real}, Σ::AbstractPDMat{<:Real})
+    R = Base.promote_eltype(μ, Σ)
+    return MvNormal{R, typeof(Σ), typeof(μ)}(μ, Σ)
 end
 
 export BiasParameters, NuissanceParameters, model_1d, model_αβγδ, model_αβγδ_compressed, ps1d_eft, ps1d_eft!, solve_oneloop_and_project
