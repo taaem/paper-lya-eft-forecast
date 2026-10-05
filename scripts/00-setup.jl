@@ -425,7 +425,7 @@ function sim_based_prior(sim_fit; fraction = 0.2, σ_floor = 0.01)
     )
 end
 
-function prior_to_fisher(F::ComponentMatrix, prior::NamedTuple)
+function prior_to_fisher!(F::ComponentMatrix, prior::NamedTuple)
     for out in keys(first(ComponentArrays.getaxes(F)))
         if F[out, out] isa Number
             continue

@@ -21,7 +21,7 @@ scenarios = (; conservative = :conservative, moderate = :moderate, aggressive = 
 cov = NamedTuple(
     [
         scenario => ComponentMatrix(
-                Symmetric(inv(FIM + prior_to_fisher(zero(FIM), prior_from_scenario(scenario, θ)))),
+                Symmetric(inv(FIM + prior_to_fisher!(zero(FIM), prior_from_scenario(scenario, θ)))),
                 ComponentArrays.getaxes(FIM)
             )[(:δΔ2star, :δnstar), (:δΔ2star, :δnstar)]
             for scenario in keys(scenarios)
@@ -31,7 +31,7 @@ cov = NamedTuple(
 
 # %% Define functions
 Δ2star_ref, nstar_ref, αstar_ref = LyαTopEFT.extract_compressed_parameters(pslin, zs, D₊s, velocity_conversion)
-dist = NamedTuple(
+dists = NamedTuple(
     [
         scenario => MvNormal([Δ2star_ref, nstar_ref], cov[scenario])
             for scenario in keys(scenarios)
@@ -39,12 +39,14 @@ dist = NamedTuple(
 )
 
 function profile_loglik(
-        α, δ, distribution
+        α, δ, dist
     )
     # Create the modified linear power spectrum
     pslin_mod = LogSpline(LyαTopEFT.pslin_αβγδ.(Ref(pslin), kslin, α, β, γ, δ), kslin; extrapolation = ExtrapolationType.Extension)
+    # Extract the compressed parameters from the modified power spectrum
     Δ2star, nstar, αstar = LyαTopEFT.extract_compressed_parameters(pslin_mod, zs, D₊s, velocity_conversion)
-    return loglikelihood(distribution, [Δ2star, nstar])
+    # Compute the log-likelihood of the compressed parameters under the given distribution
+    return loglikelihood(dist, [Δ2star, nstar])
 end
 
 """
@@ -53,7 +55,7 @@ end
 Find the limit of δ for a given α by bisecting the log-likelihood and interpolating.
 """
 function find_δ_lim(
-        α, thr, lp_truth, distribution; δ_init = 1.0, δstep = 0.05
+        α, thr, lp_truth, dist; δ_init = 1.0, δstep = 0.05
     )
     # Initialize the search for the limit of δ
     δ_prev, ΔL_prev = δ_init, 0.0
@@ -61,7 +63,7 @@ function find_δ_lim(
     while δ_prev > 0.0
         # Compute the next δ value and the log-likelihood at that point and use the previous params as a starting point
         δ_next = max(δ_prev - δstep, 0.0)
-        lp_next = profile_loglik(α, δ_next, distribution)
+        lp_next = profile_loglik(α, δ_next, dist)
 
         # Extract the return code and log-likelihood of the next step
         ΔL_next = -2 * (lp_next - lp_truth)
@@ -70,7 +72,7 @@ function find_δ_lim(
         if ΔL_next > thr
             # refine the bracket with one bisection step before interpolating
             δ_mid = (δ_prev + δ_next) / 2
-            ΔL_mid = -2 * (profile_loglik(α, δ_mid, distribution)[1] - lp_truth)
+            ΔL_mid = -2 * (profile_loglik(α, δ_mid, dist)[1] - lp_truth)
 
             # if the midpoint ΔL exceeds the threshold, we have found the upper bound; otherwise, we have found the lower bound
             if ΔL_mid > thr
@@ -101,7 +103,7 @@ thresholds = (CL95 = 2.71,)
 
 results = map(scenarios) do scenario
     @info "Computing $(scenario)"
-    distribution = dist[scenario]
+    distribution = dists[scenario]
 
     # The true MLE for δ = 1.0 (no suppression) and any α (let's take the middle point)
     lp_truth = profile_loglik(αgrid[1], 1.0, distribution)
