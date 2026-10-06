@@ -456,8 +456,10 @@ function prior_from_scenario(scenario::Symbol, fit)
             bias = (;
                 α_β = Normal(fit[:bias][:α_β], 0.5 * abs(fit[:bias][:α_β])),
                 γ_β = Normal(fit[:bias][:γ_β], 0.5 * abs(fit[:bias][:γ_β])),
-                α_ct = Normal(fit[:bias][:α_ct], 1.0 * abs(fit[:bias][:α_ct])),
-                γ_ct = Normal(fit[:bias][:γ_ct], 1.0 * abs(fit[:bias][:γ_ct])),
+                α_F = Normal(fit[:bias][:α_F], 0.5 * abs(fit[:bias][:α_F])),
+                γ_F = Normal(fit[:bias][:γ_F], 0.5 * abs(fit[:bias][:γ_F])),
+                α_ct = Normal(fit[:bias][:α_ct], 0.5 * abs(fit[:bias][:α_ct])),
+                γ_ct = Normal(fit[:bias][:γ_ct], 0.5 * abs(fit[:bias][:γ_ct])),
             ),
             nuissance = (;
                 log_f_HCD_LLS = Normal(fit[:nuissance][:log_f_HCD_LLS], abs(support(default[:nuissance][:log_f_HCD_LLS]).ub - fit[:nuissance][:log_f_HCD_LLS])),
@@ -471,8 +473,10 @@ function prior_from_scenario(scenario::Symbol, fit)
             bias = (;
                 α_β = Normal(fit[:bias][:α_β], 0.5 * abs(fit[:bias][:α_β])),
                 γ_β = Normal(fit[:bias][:γ_β], 0.5 * abs(fit[:bias][:γ_β])),
-                α_ct = Normal(fit[:bias][:α_ct], 1.0 * abs(fit[:bias][:α_ct])),
-                γ_ct = Normal(fit[:bias][:γ_ct], 1.0 * abs(fit[:bias][:γ_ct])),
+                α_F = Normal(fit[:bias][:α_F], 0.5 * abs(fit[:bias][:α_F])),
+                γ_F = Normal(fit[:bias][:γ_F], 0.5 * abs(fit[:bias][:γ_F])),
+                α_ct = Normal(fit[:bias][:α_ct], 0.5 * abs(fit[:bias][:α_ct])),
+                γ_ct = Normal(fit[:bias][:γ_ct], 0.5 * abs(fit[:bias][:γ_ct])),
             ),
             nuissance = (;
                 log_f_HCD_LLS = Normal(fit[:nuissance][:log_f_HCD_LLS], 0.35),
@@ -541,8 +545,8 @@ h = 0.6781
 zs = [2.6, 2.8, 3.0, 3.2, 3.4, 3.6]
 # zs = [2.2, 2.4, 2.6, 2.8, 3.0, 3.2, 3.4, 3.6, 3.8, 4.0, 4.2]
 # DM models
-β = 2 * 1.2
-γ = -5 / 1.2
+βs = [1.2, 2 * 1.2, 4 * 1.2]
+γs = [-6, -5 / 1.2, -2]
 # Taken from DESI observations
 F_bar_desi = DataFrame(
     z = [2.2, 2.4, 2.6, 2.8, 3.0, 3.2, 3.4, 3.6, 3.8, 4.0, 4.2],

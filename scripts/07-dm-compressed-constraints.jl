@@ -29,6 +29,12 @@ cov = NamedTuple(
 )
 @info "Compressed FIM loaded and marginalized"
 
+# %%
+i_m = 2
+β = βs[2]
+γ = γs[2]
+@info "Using β = $(round(β; sigdigits = 2)), γ = $(round(γ; sigdigits = 2))"
+
 # %% Define functions
 Δ2star_ref, nstar_ref, αstar_ref = LyαTopEFT.extract_compressed_parameters(pslin, zs, D₊s, velocity_conversion)
 dists = NamedTuple(
@@ -42,7 +48,7 @@ function profile_loglik(
         α, δ, dist
     )
     # Create the modified linear power spectrum
-    pslin_mod = LogSpline(LyαTopEFT.pslin_αβγδ.(Ref(pslin), kslin, α, β, γ, δ), kslin; extrapolation = ExtrapolationType.Extension)
+    pslin_mod = CosmoCore.LogSpline(LyαTopEFT.pslin_αβγδ.(Ref(pslin), kslin, α, β, γ, δ), kslin; extrapolation = ExtrapolationType.Extension)
     # Extract the compressed parameters from the modified power spectrum
     Δ2star, nstar, αstar = LyαTopEFT.extract_compressed_parameters(pslin_mod, zs, D₊s, velocity_conversion)
     # Compute the log-likelihood of the compressed parameters under the given distribution
@@ -122,6 +128,9 @@ results = map(scenarios) do scenario
     tresults
 end
 
+# Load the EFT results
+eft_results = jldopen(joinpath(resultdir, "03-delta-profile-gaussian=$(gaussian_analysis).jld2"))["results"]
+
 # %% Plot (same as before)
 let
     ks_plot = reverse([1 / r.α for r in first(results)])
@@ -132,12 +141,16 @@ let
         f[1, 1];
         xscale = log10,
         xlabel = L"k_\mathrm{cut} \quad \left[h\;\mathrm{Mpc}^{-1}\right]",
-        ylabel = L"\delta",
-        yticks = 0.0:0.1:1.0,
-        xticks = [1.0e-1, 1.0e0, 1.0e1, 1.0e2],
+        ylabel = L"1 - \delta",
+        # yticks = 0.0:0.1:1.0,
+        yticks = LogTicks(-2:1),
+        yminorticksvisible = true, yminorgridvisible = true,
+        yminorticks = IntervalsBetween(9),
+        yscale = log10,
+        xticks = LogTicks(-1:2),
         xminorticksvisible = true, xminorgridvisible = true,
         xminorticks = IntervalsBetween(9),
-        limits = ((1.0e-1, 1.0e2), (0.0, 1.05)),
+        limits = ((1.0e-1, 1.0e2), (1.0e-2, 1.0)),
     )
 
     # Add secondary axis for the corresponding α
@@ -153,18 +166,39 @@ let
     xlims!(axtop, 1.0e1, 1.0e-2)
 
     # Mark the data region
-    # p_data, _ = [vlines!(ax, extremum, color = Cycled(6), linestyle = :dash, label = L"data limits") for extremum in 1 ./ extrema(data_mock.qs .* velocity_conversion')]
-    # vlines!(ax, last(1 ./ extrema(data_mock.qs .* velocity_conversion')), color = Cycled(6), linestyle = :dash)
     data_spans = [extrema(data_mock.qs[i] * velocity_conversion[i]) for i in eachindex(zs)]
     p_data = vspan!(
         ax, data_spans .|> first |> minimum |> inv, data_spans .|> last |> maximum |> inv;
         color = Makie.ColorSchemes.batlowS[2], alpha = 0.5
     )
 
-    # Truth
-    p_truth = hlines!(ax, 1.0; linestyle = :dot, color = :black, linewidth = 2, label = L"\delta = 1\ \text{(truth)}")
+    p_star = vlines!(ax, 0.009 * velocity_conversion[zs .≈ 3.0], color = :gray, linewidth = 2, linestyle = :dot)
 
-    excl_el = map(collect(Iterators.reverse(pairs(results)))) do (scenario, r)
+    excl_eft = let scenario = :moderate, r = eft_results[:moderate]
+        δ_CL95 = [i.CL95 for i in r]
+
+        # Smooth interpolation of the limit, no overshooting
+        δ_CL95_smooth = PCHIPInterpolation(δ_CL95, ks_plot)
+        δ_CL95_smooth_values = δ_CL95_smooth.(ks_plot_smooth)
+
+        color = Cycled(5)
+        p_band = band!(
+            ax, reverse(ks_plot_smooth), ones(length(ks_plot_smooth)), 1 .- δ_CL95_smooth_values;
+            color = color, alpha = 0.5
+        )
+
+        # Limit curves
+        line = lines!(ax, reverse(ks_plot_smooth), 1 .- δ_CL95_smooth_values; color = color, linestyle = :solid, linewidth = 1.5)
+        band_line = LineElement(;
+            linestyle = :solid, color = color,
+            points = Point2f[(0, 1.0), (1, 1.0)]   # near the top of the swatch instead of centered
+        )
+
+        [p_band, band_line]
+    end
+
+    excl_comp = let scenario = :moderate, r = results[:moderate]
+        color = Cycled(1)
         δ_CL95 = [i.CL95 for i in r]
 
         # Smooth interpolation of the limit, no overshooting
@@ -173,14 +207,14 @@ let
 
         # 95% CL band (fill from lower limit up to truth)
         p_band = band!(
-            ax, reverse(ks_plot_smooth), zeros(length(ks_plot_smooth)), δ_CL95_smooth_values;
-            color = scenario_attrs[scenario][:color], alpha = 0.5
+            ax, reverse(ks_plot_smooth), ones(length(ks_plot_smooth)), 1 .- δ_CL95_smooth_values;
+            color = color, alpha = 0.5
         )
 
         # Limit curves
-        lines!(ax, reverse(ks_plot_smooth), δ_CL95_smooth_values; scenario_attrs[scenario]..., linewidth = 1.5)
+        lines!(ax, reverse(ks_plot_smooth), 1 .- δ_CL95_smooth_values; linestyle = :solid, color = color, linewidth = 1.5)
         band_line = LineElement(;
-            scenario_attrs[scenario]..., linewidth = 1.5,
+            linestyle = :solid, color = color,
             points = Point2f[(0, 1.0), (1, 1.0)]   # near the top of the swatch instead of centered
         )
 
@@ -195,11 +229,17 @@ let
     end
 
     axislegend(
+        ax, [PolyElement(color = :transparent)], [L"\beta \approx %$(round(β; sigdigits = 2)), \; \gamma \approx %$(round(γ; sigdigits = 2))"];
+        position = :lt,
+        patchsize = (0, 0),      # hide the symbol column
+        patchlabelgap = 0,
+    )
+
+    axislegend(
         ax,
-        [[p_truth, p_data], reverse(excl_el)],
-        [[L"\delta = 1\ \text{(truth)}", "Data"], ["Conservative", "Moderate", "Aggressive"]],
-        [nothing, "Scenarios"];
-        position = :lb, nbanks = 3, orientation = :horizontal
+        [p_data, p_star, excl_eft, excl_comp],
+        ["Data", L"k_\star|_{z=3}", "EFT (Moderate)", "Compressed (Moderate)"];
+        position = :rb, nbanks = 2, orientation = :horizontal
     )
 
     save(joinpath(resultdir, "07-delta-profile-gaussian=$gaussian_analysis-compressed.pdf"), f; backend = CairoMakie, pt_per_unit = 1)

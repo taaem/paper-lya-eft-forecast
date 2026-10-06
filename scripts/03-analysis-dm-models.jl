@@ -39,7 +39,7 @@ HCD_KEYS = [:log_f_HCD_LLS, :log_f_HCD_subDLA, :log_f_HCD_smallDLA, :log_f_HCD_l
 Profile the log-likelihood for a given value of `α` and `δ`.
 """
 function profile_loglik(
-        α, δ;
+        α, β, γ, δ;
         initial_params = (; bias = bias_nt, nuissance = nuissance_nt),
         prior = LyαTopEFT.default_prior(),
     )
@@ -81,7 +81,7 @@ function profile_loglik(
     mle_lbfgs = maximum_a_posteriori(
         m, LBFGS();
         initial_params = InitFromParams(initial_params),
-        maxiters = 10_000, link = true
+        maxiters = 100_000, link = true
     )
 
     # Not a real failure if HCDs are failed to be detected, this logic is a bit tricky
@@ -92,18 +92,16 @@ function profile_loglik(
         nuis_estimates = NamedTuple(mle_lbfgs.params[@varname(nuissance)])
 
         for key in HCD_KEYS
-            val = get(nuis_estimates, key, NaN)
-            if isfinite(val) && isapprox(val, -11.0; atol = 0.1)
-                @warn "HCD parameter $key is close to zero: $(round(val; sigdigits = 2)) -11.0"
-                fixed_hcd[key] = -11.0
-            end
+            fixed_hcd[key] = nuis_estimates[key]
         end
 
-        # The HCDs where not the problem
-        if isempty(fixed_hcd)
-            @warn "Failed to converge and HCDs are not the problem, returning failure..."
-            return mle_lbfgs, SciMLBase.ReturnCode.Failure
-        end
+        # # The HCDs where not the problem
+        # if isempty(fixed_hcd)
+        #     @warn "Failed to converge and HCDs are not the problem, returning failure..."
+        #     return mle_lbfgs, SciMLBase.ReturnCode.Failure
+        # end
+
+        @warn "Refitting with fixed HCD parameters"
 
         # Refit with fixed HCD parameters
         mle = maximum_a_posteriori(
@@ -125,7 +123,7 @@ end
 Find the limit of δ for a given α by bisecting the log-likelihood and interpolating.
 """
 function find_δ_lim(
-        α, thr, mle_truth; δ_init = 1.0, δstep = 0.05, max_failed_optim = 2,
+        α, β, γ, thr, mle_truth; δ_init = 1.0, δstep = 0.05, max_failed_optim = 2,
         initial_params = (; bias = bias_nt, nuissance = nuissance_nt),
         prior = LyαTopEFT.default_prior(),
     )
@@ -141,7 +139,7 @@ function find_δ_lim(
     while δ_prev > 0.1
         # Compute the next δ value and the log-likelihood at that point and use the previous params as a starting point
         δ_next = max(δ_prev - δstep, 0.0)
-        lp_next, retcode_next = profile_loglik(α, δ_next; initial_params, prior)
+        lp_next, retcode_next = profile_loglik(α, β, γ, δ_next; initial_params, prior)
         # Bail if too many failures in a row
         if !SciMLBase.successful_retcode(retcode_next)
             failed_optim += 1
@@ -169,7 +167,7 @@ function find_δ_lim(
         if ΔL_next > thr
             # refine the bracket with one bisection step before interpolating
             δ_mid = (δ_prev + δ_next) / 2
-            ΔL_mid = -2 * (profile_loglik(α, δ_mid; initial_params, prior)[1].lp - mle_truth.lp)
+            ΔL_mid = -2 * (profile_loglik(α, β, γ, δ_mid; initial_params, prior)[1].lp - mle_truth.lp)
 
             # if the midpoint ΔL exceeds the threshold, we have found the upper bound; otherwise, we have found the lower bound
             if ΔL_mid > thr
@@ -201,36 +199,42 @@ thresholds = (CL95 = 2.71,)
 # Do all 3 scenarios
 scenarios = (; conservative = :conservative, moderate = :moderate, aggressive = :aggressive)
 
-results = map(scenarios) do scenario
-    @info "Computing $(scenario)"
-    prior = prior_from_scenario(scenario, (; bias = bias_nt, nuissance = nuissance_nt))
+results = map(eachindex(βs)) do i
+    β = βs[i]
+    γ = γs[i]
+    @info "Computing β = $(β), γ = $(γ)"
 
-    # The true MLE for δ = 1.0 (no suppression) and any α (let's take the middle point)
-    _mle_truth = maximum_a_posteriori(
-        LyαTopEFT.model_1d(
-            ps1d_raw, data_mock; F_bar, new_metal_model = false,
-            prior = prior
-        ), LBFGS();
-        initial_params = InitFromParams((; bias = bias_nt, nuissance = nuissance_nt)),
-        maxiters = 10_000
-    )
-    _params_truth = (;
-        bias = NamedTuple(_mle_truth.params[@varname(bias)]),
-        nuissance = NamedTuple(_mle_truth.params[@varname(nuissance)]),
-    )
-    @info "True $(scenario): $(_mle_truth.lp) ($(_mle_truth.optim_result.retcode))"
+    map(scenarios) do scenario
+        @info "Computing $(scenario)"
+        prior = prior_from_scenario(scenario, (; bias = bias_nt, nuissance = nuissance_nt))
 
-    # %% Compute the exclusion curve for α, δ
-    @info "Computing exclusion curve"
-    tresults = tmap(αgrid) do α
-        δ_lim = map(thresholds) do thr
-            find_δ_lim(α, thr, _mle_truth; initial_params = _params_truth, prior = prior)
+        # The true MLE for δ = 1.0 (no suppression) and any α (let's take the middle point)
+        _mle_truth = maximum_a_posteriori(
+            LyαTopEFT.model_1d(
+                ps1d_raw, data_mock; F_bar, new_metal_model = false,
+                prior = prior
+            ), LBFGS();
+            initial_params = InitFromParams((; bias = bias_nt, nuissance = nuissance_nt)),
+            maxiters = 10_000
+        )
+        _params_truth = (;
+            bias = NamedTuple(_mle_truth.params[@varname(bias)]),
+            nuissance = NamedTuple(_mle_truth.params[@varname(nuissance)]),
+        )
+        @info "True $(scenario): $(_mle_truth.lp) ($(_mle_truth.optim_result.retcode))"
+
+        # %% Compute the exclusion curve for α, δ
+        @info "Computing exclusion curve"
+        tresults = tmap(αgrid) do α
+            δ_lim = map(thresholds) do thr
+                find_δ_lim(α, β, γ, thr, _mle_truth; initial_params = _params_truth, prior = prior)
+            end
+            (; α, δ_lim...)
         end
-        (; α, δ_lim...)
+        @info "Exclusion curve computed"
+        @info "Done with $(scenario)"
+        tresults
     end
-    @info "Exclusion curve computed"
-    @info "Done with $(scenario)"
-    tresults
 end
 
 # %% Save results
