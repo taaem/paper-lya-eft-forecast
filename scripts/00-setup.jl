@@ -454,12 +454,12 @@ function prior_from_scenario(scenario::Symbol, fit)
     elseif scenario == :moderate
         (;
             bias = (;
-                α_β = Normal(fit[:bias][:α_β], 0.5 * abs(fit[:bias][:α_β])),
-                γ_β = Normal(fit[:bias][:γ_β], 0.5 * abs(fit[:bias][:γ_β])),
-                α_F = Normal(fit[:bias][:α_F], 0.5 * abs(fit[:bias][:α_F])),
-                γ_F = Normal(fit[:bias][:γ_F], 0.5 * abs(fit[:bias][:γ_F])),
-                α_ct = Normal(fit[:bias][:α_ct], 0.5 * abs(fit[:bias][:α_ct])),
-                γ_ct = Normal(fit[:bias][:γ_ct], 0.5 * abs(fit[:bias][:γ_ct])),
+                α_β = Normal(fit[:bias][:α_β], 0.25 * abs(fit[:bias][:α_β])),
+                γ_β = Normal(fit[:bias][:γ_β], 0.25 * abs(fit[:bias][:γ_β])),
+                α_F = Normal(fit[:bias][:α_F], 0.25 * abs(fit[:bias][:α_F])),
+                γ_F = Normal(fit[:bias][:γ_F], 0.25 * abs(fit[:bias][:γ_F])),
+                α_ct = Normal(fit[:bias][:α_ct], 0.25 * abs(fit[:bias][:α_ct])),
+                γ_ct = Normal(fit[:bias][:γ_ct], 0.25 * abs(fit[:bias][:γ_ct])),
             ),
             nuissance = (;
                 log_f_HCD_LLS = Normal(fit[:nuissance][:log_f_HCD_LLS], abs(support(default[:nuissance][:log_f_HCD_LLS]).ub - fit[:nuissance][:log_f_HCD_LLS])),
@@ -471,12 +471,12 @@ function prior_from_scenario(scenario::Symbol, fit)
     elseif scenario == :aggressive
         (;
             bias = (;
-                α_β = Normal(fit[:bias][:α_β], 0.5 * abs(fit[:bias][:α_β])),
-                γ_β = Normal(fit[:bias][:γ_β], 0.5 * abs(fit[:bias][:γ_β])),
-                α_F = Normal(fit[:bias][:α_F], 0.5 * abs(fit[:bias][:α_F])),
-                γ_F = Normal(fit[:bias][:γ_F], 0.5 * abs(fit[:bias][:γ_F])),
-                α_ct = Normal(fit[:bias][:α_ct], 0.5 * abs(fit[:bias][:α_ct])),
-                γ_ct = Normal(fit[:bias][:γ_ct], 0.5 * abs(fit[:bias][:γ_ct])),
+                α_β = Normal(fit[:bias][:α_β], 0.25 * abs(fit[:bias][:α_β])),
+                γ_β = Normal(fit[:bias][:γ_β], 0.25 * abs(fit[:bias][:γ_β])),
+                α_F = Normal(fit[:bias][:α_F], 0.25 * abs(fit[:bias][:α_F])),
+                γ_F = Normal(fit[:bias][:γ_F], 0.25 * abs(fit[:bias][:γ_F])),
+                α_ct = Normal(fit[:bias][:α_ct], 0.25 * abs(fit[:bias][:α_ct])),
+                γ_ct = Normal(fit[:bias][:γ_ct], 0.25 * abs(fit[:bias][:γ_ct])),
             ),
             nuissance = (;
                 log_f_HCD_LLS = Normal(fit[:nuissance][:log_f_HCD_LLS], 0.35),

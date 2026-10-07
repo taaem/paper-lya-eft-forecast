@@ -129,7 +129,8 @@ results = map(scenarios) do scenario
 end
 
 # Load the EFT results
-eft_results = jldopen(joinpath(resultdir, "03-delta-profile-gaussian=$(gaussian_analysis).jld2"))["results"]
+i_m = 2
+eft_results = jldopen(joinpath(resultdir, "03-delta-profile-gaussian=$(gaussian_analysis).jld2"))["results"][i_m]
 
 # %% Plot (same as before)
 let

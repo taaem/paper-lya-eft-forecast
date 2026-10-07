@@ -242,6 +242,15 @@ let
             :δnstar => L"\Delta n_\star",
             :δαstar => L"\Delta\alpha_\star",
         ),
+
+        axis = (;
+            δΔ2star = (;
+                lims = (; low = LyαTopEFT.default_prior_ΛαCDM_compressed()[:δΔ2star].a, high = 0.5),
+            ),
+            δnstar = (;
+                lims = (; low = LyαTopEFT.default_prior_ΛαCDM_compressed()[:δnstar].a, high = LyαTopEFT.default_prior_ΛαCDM_compressed()[:δnstar].b),
+            ),
+        ),
         bodyaxis = (xgridvisible = true, ygridvisible = true),
         diagaxis = (xgridvisible = true, ygridvisible = true)
     )
@@ -345,6 +354,14 @@ let
         labels = Dict(
             :δΔ2star => L"\Delta\left(\Delta^2_\star\right)",
             :δnstar => L"\Delta n_\star",
+        ),
+        axis = (;
+            δΔ2star = (;
+                lims = (; low = LyαTopEFT.default_prior_ΛαCDM_compressed()[:δΔ2star].a, high = 0.5),
+            ),
+            δnstar = (;
+                lims = (; low = LyαTopEFT.default_prior_ΛαCDM_compressed()[:δnstar].a, high = LyαTopEFT.default_prior_ΛαCDM_compressed()[:δnstar].b),
+            ),
         ),
         bodyaxis = (xgridvisible = true, ygridvisible = true),
         diagaxis = (xgridvisible = true, ygridvisible = true)
