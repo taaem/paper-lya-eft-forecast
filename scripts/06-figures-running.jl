@@ -1,121 +1,67 @@
 # %% Setup
+@info "Creating figures for modified primordial power spectra..."
 include("00-setup.jl")
+primvars = (:Aₛ1e9, :nₛ, :αₛ, :βₛ)
+compvars = (:δΔ2star, :δnstar)
 
 # %% Read Mock
-data_mock, _, bias_nt, metals_nt, hcd_nt = load_data(:MOCK, zs, datadir = datadir, gaussian = gaussian_analysis);
-nuissance_nt = to_log_params(merge(metals_nt, hcd_nt))
-@info "Mock data loaded"
+@info "Loading mock data..."
+data_mock, fluxinput = load_data(:MOCK, zs, datadir = datadir);
+transfer_square = CLASS.get_matter_transfer_square(collect(kslin), Aₛ, nₛ; cl = cl)
+fiducial_compressed = extract_compressed_parameters(pslin, zs, D₊s, velocity_conversion)
+
 # %% Import Fisher matrices
-# Aₛ nₛ
-params_nt = (; Aₛ1e9 = Aₛ * 1.0e9, nₛ = nₛ, nuissance = nuissance_nt, bias = bias_nt)
-θ = ComponentArray(params_nt)
-# Aₛ nₛ αₛ
-params_run_nt = (; Aₛ1e9 = Aₛ * 1.0e9, nₛ = nₛ, αₛ = αₛ, nuissance = nuissance_nt, bias = bias_nt)
-θ_run = ComponentArray(params_run_nt)
-# Aₛ nₛ αₛ βₛ
-params_run_run_nt = (; Aₛ1e9 = Aₛ * 1.0e9, nₛ = nₛ, αₛ = αₛ, βₛ = βₛ, nuissance = nuissance_nt, bias = bias_nt)
-θ_run_run = ComponentArray(params_run_run_nt)
-# Δ²star nstar
-params_comp_nt = (; δΔ2star = 0.0, δnstar = 0.0, nuissance = nuissance_nt, bias = bias_nt)
-θ_comp = ComponentArray(params_comp_nt)
-# Δ²star nstar αstar
-params_comp_run_nt = (; δΔ2star = 0.0, δnstar = 0.0, δαstar = 0.0, nuissance = nuissance_nt, bias = bias_nt)
-θ_comp_run = ComponentArray(params_comp_run_nt)
+@info "Reading Fisher matrices and parameters from files..."
+F_run_run = jldopen(joinpath(resultdir, "04-fisher-run-run.jld2"))["F"]
+params_run_run = jldopen(joinpath(resultdir, "04-fisher-run-run.jld2"))["params"]
+θ_run_run = ComponentVector(params_run_run)
 
-# Load the FIMs
-F = jldopen(joinpath(resultdir, "FIM-Asns-gaussian=$(gaussian_analysis).jld2"))["FIM"]
-F_run = jldopen(joinpath(resultdir, "FIM-Asnsαs-gaussian=$(gaussian_analysis).jld2"))["FIM"]
-corr_run = jldopen(joinpath(resultdir, "FIM-Asnsαs-gaussian=$(gaussian_analysis).jld2"))["corr"]
-F_run_run = jldopen(joinpath(resultdir, "FIM-Asnsαsβs-gaussian=$(gaussian_analysis).jld2"))["FIM"]
-corr_run_run = jldopen(joinpath(resultdir, "FIM-Asnsαsβs-gaussian=$(gaussian_analysis).jld2"))["corr"]
-F_comp = jldopen(joinpath(resultdir, "FIM-Δ2starnstar-gaussian=$(gaussian_analysis).jld2"))["FIM"]
-corr_comp = jldopen(joinpath(resultdir, "FIM-Δ2starnstar-gaussian=$(gaussian_analysis).jld2"))["corr"]
-F_comp_run = jldopen(joinpath(resultdir, "FIM-Δ2starnstarαstar-gaussian=$(gaussian_analysis).jld2"))["FIM"]
-F_comp_fr = jldopen(joinpath(resultdir, "FIM-Δ2starnstar-fullrange-gaussian=$(gaussian_analysis).jld2"))["FIM"]
+F_run_run_forecast = jldopen(joinpath(resultdir, "04-fisher-run-run-forecast.jld2"))["F"]
+params_run_run_forecast = jldopen(joinpath(resultdir, "04-fisher-run-run-forecast.jld2"))["params"]
+θ_run_run_forecast = ComponentVector(params_run_run_forecast)
 
-@info "Read FIMs from files"
+F_comp = jldopen(joinpath(resultdir, "04-fisher-compressed.jld2"))["F"]
+params_comp = jldopen(joinpath(resultdir, "04-fisher-compressed.jld2"))["params"]
+θ_comp = ComponentVector(params_comp)
+
+F_comp_fr = jldopen(joinpath(resultdir, "04-fisher-compressed-fullrange.jld2"))["F"]
+params_comp_fr = jldopen(joinpath(resultdir, "04-fisher-compressed-fullrange.jld2"))["params"]
+θ_comp_fr = ComponentVector(params_comp_fr)
 
 # %% Sample Planck
-df_planck_run = sample_from_planck(θ_run, false)
+@info "Creating Planck samples for comparison..."
 df_planck_run_run = sample_from_planck(θ_run_run, true)
 
-# %% Analysis for primordial parameters
-@info "Analyzing primordial parameters"
-# Priors 10%
-# F_prior = default_prior(θ)
-F_prior_run = let
-    prior = ComponentMatrix(zeros(size(F_run)), ComponentArrays.getaxes(F_run))
-    vars = [:Aₛ1e9, :nₛ, :αₛ]
-    cov = Symmetric(StatsBase.cov(Matrix(df_planck_run[!, vars])))
-    view(prior, vars, vars) .+= inv(cov)
-    prior_to_fisher!(prior, prior_from_scenario(:conservative, θ_run))
-end
-F_prior_run_moderate = prior_to_fisher!(copy(F_prior_run), prior_from_scenario(:moderate, θ_run))
-F_prior_run_aggressive = prior_to_fisher!(copy(F_prior_run), prior_from_scenario(:aggressive, θ_run))
-
-# df = sample_from_fisher(θ, F; F_prior = F_prior, vars = (:Aₛ1e9, :nₛ))
-df_run = sample_from_fisher(θ_run, F_run; F_prior = F_prior_run, vars = (:Aₛ1e9, :nₛ, :αₛ))
-df_run_moderate = sample_from_fisher(θ_run, F_run; F_prior = F_prior_run_moderate, vars = (:Aₛ1e9, :nₛ, :αₛ))
-df_run_aggressive = sample_from_fisher(θ_run, F_run; F_prior = F_prior_run_aggressive, vars = (:Aₛ1e9, :nₛ, :αₛ))
-@info "Sampled from Fisher matrix"
-
-# %% Plotting primordial parameters
-let
-    scale = 440 / 600
-    f = Figure(size = (440 / scale, 440 / scale); fontsize = 11 / scale, linewidth = 1)
-
-    gs = GridLayout(f[1, 1])
-
-    pairplot(
-        gs[1:3, 1:3],
-        PairPlots.Series(df_run[!, [:Aₛ1e9, :nₛ, :αₛ]]; color = scenario_attrs[:conservative][:color])
-            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = scenario_attrs[:conservative][:linestyle], linewidth = 1.5), PairPlots.MarginDensity(bandwidth = 2, linestyle = scenario_attrs[:conservative][:linestyle], linewidth = 2), PairPlots.MarginQuantileText()),
-        PairPlots.Series(df_run_moderate[!, [:Aₛ1e9, :nₛ, :αₛ]]; color = scenario_attrs[:moderate][:color])
-            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = scenario_attrs[:moderate][:linestyle], linewidth = 1.5), PairPlots.MarginDensity(bandwidth = 2, linestyle = scenario_attrs[:moderate][:linestyle], linewidth = 2), PairPlots.MarginQuantileText()),
-        PairPlots.Series(df_run_aggressive[!, [:Aₛ1e9, :nₛ, :αₛ]]; color = scenario_attrs[:aggressive][:color])
-            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = scenario_attrs[:aggressive][:linestyle], linewidth = 1.5), PairPlots.MarginDensity(bandwidth = 2, linestyle = scenario_attrs[:aggressive][:linestyle], linewidth = 2), PairPlots.MarginQuantileText()),
-        PairPlots.Series(df_planck_run[!, [:Aₛ1e9, :nₛ, :αₛ]]; color = scenario_attrs[:planck][:color])
-            => (PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = scenario_attrs[:planck][:linestyle], linewidth = 1.5),),
-        labels = Dict(
-            :Aₛ1e9 => L"A_\mathrm{s} \cdot 10^9",
-            :nₛ => L"n_\mathrm{s}",
-            :αₛ => L"\alpha_\mathrm{s}",
-        ),
-        bodyaxis = (xgridvisible = true, ygridvisible = true),
-        diagaxis = (xgridvisible = true, ygridvisible = true)
+# %% Pairplot defaults
+function series(df::DataFrame; color = :black, alpha = 1.0, label = "", linestyle = :solid, kwargs...)
+    return PairPlots.Series(df; color = color, alpha = alpha, kwargs...) => (
+        PairPlots.Contourf(alpha = alpha * 0.75, sigmas = [1, 2], bandwidth = 2),
+        PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = linestyle, linewidth = 1.5),
+        PairPlots.MarginDensity(bandwidth = 2, linestyle = linestyle, linewidth = 2),
+        PairPlots.MarginQuantileText(),
     )
-    Legend(
-        gs[1, 3],
-        [[LineElement(; scenario_attrs[:planck]..., linewidth = 2)], [LineElement(; scenario_attrs[:conservative]..., linewidth = 2), LineElement(; scenario_attrs[:moderate]..., linewidth = 2), LineElement(; scenario_attrs[:aggressive]..., linewidth = 2)]],
-        [["Planck only"], ["Conservative", "Moderate", "Aggressive"]],
-        ["", "Scenarios"];
-        tellwidth = false,
-        tellheight = false,
-        framevisible = false,
-    )
-    save(joinpath(resultdir, "06-pairplot-primordial-run.pdf"), f)
 end
 
 # %% Analysis for primordial parameters
-@info "Analyzing primordial parameters with running of running"
-# Priors 10%
-# F_prior = default_prior(θ)
-F_prior_run_run = let
+@info "Analyzing primordial parameters w/ running of running..."
+# Use the scenarios and a Planck prior
+F_prior_run_run_conservative = let
     prior = ComponentMatrix(zeros(size(F_run_run)), ComponentArrays.getaxes(F_run_run))
-    vars = [:Aₛ1e9, :nₛ, :αₛ, :βₛ]
+    vars = [primvars...]
     cov = Symmetric(StatsBase.cov(Matrix(df_planck_run_run[!, vars])))
     view(prior, vars, vars) .+= inv(cov)
     prior_to_fisher!(prior, prior_from_scenario(:conservative, θ_run_run))
 end
-F_prior_run_run_moderate = prior_to_fisher!(copy(F_prior_run_run), prior_from_scenario(:moderate, θ_run_run))
-
+F_prior_run_run_moderate = prior_to_fisher!(copy(F_prior_run_run_conservative), prior_from_scenario(:moderate, θ_run_run))
 F_prior_run_run_aggressive = prior_to_fisher!(copy(F_prior_run_run_moderate), prior_from_scenario(:aggressive, θ_run_run))
 
-# df = sample_from_fisher(θ, F; F_prior = F_prior, vars = (:Aₛ1e9, :nₛ))
-df_run_run = sample_from_fisher(θ_run_run, F_run_run; F_prior = F_prior_run_run, vars = (:Aₛ1e9, :nₛ, :αₛ, :βₛ))
-df_run_run_moderate = sample_from_fisher(θ_run_run, F_run_run; F_prior = F_prior_run_run_moderate, vars = (:Aₛ1e9, :nₛ, :αₛ, :βₛ))
-df_run_run_aggressive = sample_from_fisher(θ_run_run, F_run_run; F_prior = F_prior_run_run_aggressive, vars = (:Aₛ1e9, :nₛ, :αₛ, :βₛ))
-@info "Sampled from Fisher matrix"
+# Sample from the Fisher matrix for each scenario for the plotting
+df_run_run_conservative = sample_from_fisher(θ_run_run, F_run_run; F_prior = F_prior_run_run_conservative, vars = primvars)
+df_run_run_moderate = sample_from_fisher(θ_run_run, F_run_run; F_prior = F_prior_run_run_moderate, vars = primvars)
+df_run_run_aggressive = sample_from_fisher(θ_run_run, F_run_run; F_prior = F_prior_run_run_aggressive, vars = primvars)
+
+# Also sample from the forecast Fisher matrix for the moderate scenario using the same prior as for the moderate scenario before for the plotting
+df_run_run_moderate_forecast = sample_from_fisher(θ_run_run, F_run_run_forecast; F_prior = F_prior_run_run_moderate, vars = primvars)
 
 # %% Plotting primordial parameters with running of running
 let
@@ -125,37 +71,239 @@ let
     gs = GridLayout(f[1, 1])
 
     pairplot(
-        gs[1:4, 1:4],
-        PairPlots.Series(df_run_run[!, [:Aₛ1e9, :nₛ, :αₛ, :βₛ]]; color = scenario_attrs[:conservative][:color])
-            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = scenario_attrs[:conservative][:linestyle], linewidth = 1.5), PairPlots.MarginDensity(bandwidth = 2, linestyle = scenario_attrs[:conservative][:linestyle], linewidth = 2), PairPlots.MarginQuantileText()),
-        PairPlots.Series(df_run_run_moderate[!, [:Aₛ1e9, :nₛ, :αₛ, :βₛ]]; color = scenario_attrs[:moderate][:color])
-            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = scenario_attrs[:moderate][:linestyle], linewidth = 1.5), PairPlots.MarginDensity(bandwidth = 2, linestyle = scenario_attrs[:moderate][:linestyle], linewidth = 2), PairPlots.MarginQuantileText()),
-        PairPlots.Series(df_run_run_aggressive[!, [:Aₛ1e9, :nₛ, :αₛ, :βₛ]]; color = scenario_attrs[:aggressive][:color])
-            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = scenario_attrs[:aggressive][:linestyle], linewidth = 1.5), PairPlots.MarginDensity(bandwidth = 2, linestyle = scenario_attrs[:aggressive][:linestyle], linewidth = 2), PairPlots.MarginQuantileText()),
-        PairPlots.Series(df_planck_run_run[!, [:Aₛ1e9, :nₛ, :αₛ, :βₛ]]; color = scenario_attrs[:planck][:color])
-            => (PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = scenario_attrs[:planck][:linestyle], linewidth = 1.5),),
-        labels = Dict(
-            :Aₛ1e9 => L"A_\mathrm{s} \cdot 10^9",
-            :nₛ => L"n_\mathrm{s}",
-            :αₛ => L"\alpha_\mathrm{s}",
-            :βₛ => L"\beta_\mathrm{s}",
+        gs[1:length(primvars), 1:length(primvars)],
+        series(df_run_run_conservative[!, [primvars...]]; color = scenario_attrs[:conservative][:color], linestyle = scenario_attrs[:conservative][:linestyle]),
+        series(df_run_run_moderate[!, [primvars...]]; color = scenario_attrs[:moderate][:color], linestyle = scenario_attrs[:moderate][:linestyle]),
+        series(df_run_run_aggressive[!, [primvars...]]; color = scenario_attrs[:aggressive][:color], linestyle = scenario_attrs[:aggressive][:linestyle]),
+        PairPlots.Series(df_planck_run_run[!, [primvars...]]; color = scenario_attrs[:planck][:color]) => (PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = scenario_attrs[:planck][:linestyle], linewidth = 1.5),),
+        labels = Dict(zip(primvars, map(latex, primvars))),
+        bodyaxis = (xgridvisible = true, ygridvisible = true),
+        diagaxis = (xgridvisible = true, ygridvisible = true)
+    )
+    Legend(
+        gs[1, length(primvars)],
+        [[LineElement(; scenario_attrs[:planck]..., linewidth = 2)], [LineElement(; scenario_attrs[scenario]..., linewidth = 2) for scenario in keys(scenarios)]],
+        [["Planck only"], [scenario_labels[scenario] for scenario in keys(scenarios)]], [nothing, "Scenarios"];
+        tellwidth = false, tellheight = false, framevisible = false,
+    )
+    save(joinpath(resultdir, "06-pairplot-primordial-run-run.pdf"), f)
+end
+
+# %% Plotting primordial parameters with running of running forecast
+let
+    scale = 440 / 600
+    f = Figure(size = (440 / scale, 440 / scale); fontsize = 11 / scale, linewidth = 1)
+
+    gs = GridLayout(f[1, 1])
+
+    pairplot(
+        gs[1:length(primvars), 1:length(primvars)],
+        series(df_run_run_moderate[!, [primvars...]]; color = scenario_attrs[:moderate][:color], linestyle = scenario_attrs[:moderate][:linestyle]),
+        series(df_run_run_moderate_forecast[!, [primvars...]]; color = scenario_attrs[:forecast][:color]),
+        labels = Dict(zip(primvars, map(latex, primvars))),
+        bodyaxis = (xgridvisible = true, ygridvisible = true),
+        diagaxis = (xgridvisible = true, ygridvisible = true)
+    )
+    Legend(
+        gs[1, length(primvars)],
+        [[LineElement(; color = scenario_attrs[:moderate][:color], linewidth = 2), LineElement(; color = scenario_attrs[:forecast][:color], linewidth = 2)]],
+        [[L"𝚺_\mathrm{DESI}", L"0.5\times 𝚺_\mathrm{DESI}"]], ["EFT (Moderate)"];
+        tellwidth = false, tellheight = false, framevisible = false,
+    )
+    save(joinpath(resultdir, "06-pairplot-primordial-run-run-forecast.pdf"), f)
+end
+
+# %% Analysis for compressed parameters
+@info "Analyzing compressed parameters"
+
+default_prior_compressed = merge(default_prior(), default_prior_compressed[compvars])
+bounds_compressed = map(d -> (d.a, d.b), default_prior_compressed)
+# Use the scenarios and no other external priors
+F_prior_comp_conservative = prior_to_fisher!(ComponentMatrix(zeros(size(F_comp)), ComponentArrays.getaxes(F_comp)), prior_from_scenario(:conservative, θ_comp))
+F_prior_comp_moderate = prior_to_fisher!(ComponentMatrix(zeros(size(F_comp)), ComponentArrays.getaxes(F_comp)), prior_from_scenario(:moderate, θ_comp))
+F_prior_comp_agressive = prior_to_fisher!(ComponentMatrix(zeros(size(F_comp)), ComponentArrays.getaxes(F_comp)), prior_from_scenario(:aggressive, θ_comp))
+# Sample from the Fisher matrix for each scenario for the plotting
+df_comp_conservative = sample_from_fisher(θ_comp, F_comp; F_prior = F_prior_comp_conservative, vars = keys(θ_comp), bounds = bounds_compressed)
+df_comp_moderate = sample_from_fisher(θ_comp, F_comp; F_prior = F_prior_comp_moderate, vars = keys(θ_comp), bounds = bounds_compressed)
+df_comp_agressive = sample_from_fisher(θ_comp, F_comp; F_prior = F_prior_comp_agressive, vars = keys(θ_comp), bounds = bounds_compressed)
+
+# %% Plotting compressed parameters
+let
+    scale = 440 / 600
+    f = Figure(size = (440 / scale, 440 / scale); fontsize = 11 / scale, linewidth = 1)
+
+    gs = GridLayout(f[1, 1])
+
+    pairplot(
+        gs[1:length(compvars), 1:length(compvars)],
+        series(df_comp_conservative[!, [compvars...]]; color = scenario_attrs[:conservative][:color], linestyle = scenario_attrs[:conservative][:linestyle]),
+        series(df_comp_moderate[!, [compvars...]]; color = scenario_attrs[:moderate][:color], linestyle = scenario_attrs[:moderate][:linestyle]),
+        series(df_comp_agressive[!, [compvars...]]; color = scenario_attrs[:aggressive][:color], linestyle = scenario_attrs[:aggressive][:linestyle]), labels = Dict(zip(compvars, map(latex, compvars))),
+        axis = (;
+            δΔ2star = (; lims = (; low = -0.2, high = 0.2)),
+            δnstar = (; lims = (; low = -0.2, high = 0.2)),
         ),
         bodyaxis = (xgridvisible = true, ygridvisible = true),
         diagaxis = (xgridvisible = true, ygridvisible = true)
     )
     Legend(
-        gs[1, 4],
-        [[LineElement(; scenario_attrs[:planck]..., linewidth = 2)], [LineElement(; scenario_attrs[:conservative]..., linewidth = 2), LineElement(; scenario_attrs[:moderate]..., linewidth = 2), LineElement(; scenario_attrs[:aggressive]..., linewidth = 2)]],
-        [["Planck only"], ["Conservative", "Moderate", "Aggressive"]],
-        ["", "Scenarios"];
-        tellwidth = false,
-        tellheight = false,
-        framevisible = false,
+        gs[1, length(compvars)],
+        [[LineElement(; scenario_attrs[scenario]..., linewidth = 2) for scenario in keys(scenarios)]],
+        [[scenario_labels[scenario] for scenario in keys(scenarios)]], ["Scenarios"];
+        tellwidth = false, tellheight = false, framevisible = false,
     )
-    save(joinpath(resultdir, "06-pairplot-primordial-run-run.pdf"), f)
+    save(joinpath(resultdir, "06-pairplot-compressed.pdf"), f; pt_per_unit = scale)
 end
 
+# %% Analysis for compressed parameters for full DESI range of data
+@info "Analyzing compressed parameters for full DESI range of data"
+# Load and sample from DESI as reference
+df_comp_desi = DataFrame(
+    rand(MvNormal(Vector(θ_comp[(:δΔ2star, :δnstar)]), get_DESI_compressed_covariance()), 100_000)',
+    ComponentArrays.labels(θ_comp[(:δΔ2star, :δnstar)])
+)
+
+F_prior_comp_fr_conservative = prior_to_fisher!(ComponentMatrix(zeros(size(F_comp_fr)), ComponentArrays.getaxes(F_comp_fr)), prior_from_scenario(:conservative, params_comp))
+F_prior_comp_fr_moderate = prior_to_fisher!(ComponentMatrix(zeros(size(F_comp_fr)), ComponentArrays.getaxes(F_comp_fr)), prior_from_scenario(:moderate, params_comp))
+F_prior_comp_fr_aggressive = prior_to_fisher!(ComponentMatrix(zeros(size(F_comp_fr)), ComponentArrays.getaxes(F_comp_fr)), prior_from_scenario(:aggressive, params_comp))
+F_prior_comp_fr_fix = prior_to_fisher!(
+    ComponentMatrix(zeros(size(F_comp_fr)), ComponentArrays.getaxes(F_comp_fr)),
+    merge(
+        prior_from_scenario(:aggressive, params_comp),
+        # Effectively fix EFT bias parameters to their fiducial values
+        (;
+            α_β = Normal(params_comp_fr.α_β, 1.0e-10),
+            γ_β = Normal(params_comp_fr.γ_β, 1.0e-10),
+            α_ct = Normal(params_comp_fr.α_ct, 1.0e-10),
+            γ_ct = Normal(params_comp_fr.γ_ct, 1.0e-10),
+        )
+    )
+)
+
+# Sample from the Fisher matrix for each scenario for the plotting
+df_comp_fr_conservative = sample_from_fisher(θ_comp_fr, F_comp_fr; F_prior = F_prior_comp_fr_conservative, vars = keys(θ_comp_fr), bounds = bounds_compressed)
+df_comp_fr_moderate = sample_from_fisher(θ_comp_fr, F_comp_fr; F_prior = F_prior_comp_fr_moderate, vars = keys(θ_comp_fr), bounds = bounds_compressed)
+df_comp_fr_aggressive = sample_from_fisher(θ_comp_fr, F_comp_fr; F_prior = F_prior_comp_fr_aggressive, vars = keys(θ_comp_fr), bounds = bounds_compressed)
+df_comp_fr_fix = sample_from_fisher(θ_comp_fr, F_comp_fr; F_prior = F_prior_comp_fr_fix, vars = keys(θ_comp_fr), bounds = bounds_compressed)
+
+# %% Plotting compressed parameters for full DESI range of data
+let
+    scale = 440 / 600
+    f = Figure(size = (440 / scale, 440 / scale); fontsize = 11 / scale, linewidth = 1)
+
+    gs = GridLayout(f[1, 1])
+
+    pairplot(
+        gs[1:length(compvars), 1:length(compvars)],
+        series(df_comp_fr_conservative[!, [compvars...]]; color = scenario_attrs[:conservative][:color], linestyle = scenario_attrs[:conservative][:linestyle]),
+        series(df_comp_fr_moderate[!, [compvars...]]; color = scenario_attrs[:moderate][:color], linestyle = scenario_attrs[:moderate][:linestyle]),
+        series(df_comp_fr_aggressive[!, [compvars...]]; color = scenario_attrs[:aggressive][:color], linestyle = scenario_attrs[:aggressive][:linestyle]),
+        series(df_comp_fr_fix[!, [compvars...]]; color = Makie.ColorSchemes.batlowS[2], linestyle = :solid),
+        PairPlots.Series(df_comp_desi[!, [compvars...]]; color = :red) => (PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linewidth = 2, linestyle = :dot), PairPlots.MarginDensity(bandwidth = 2, linewidth = 2, linestyle = :dot)),
+        labels = Dict(zip(compvars, map(latex, compvars))),
+        axis = (;
+            δΔ2star = (; lims = (; low = -0.2, high = 0.2)),
+            δnstar = (; lims = (; low = -0.2, high = 0.2)),
+        ),
+        bodyaxis = (xgridvisible = true, ygridvisible = true),
+        diagaxis = (xgridvisible = true, ygridvisible = true)
+    )
+    Legend(
+        gs[1, length(compvars)],
+        [[LineElement(; color = :red, linewidth = 2, linestyle = :dot), LineElement(; color = Makie.ColorSchemes.batlowS[2], linewidth = 2)], [LineElement(; scenario_attrs[scenario]..., linewidth = 2) for scenario in keys(scenarios)]],
+        [["DESI (Chaves-Montero+26)", "Fix EFT w/o flux"], [scenario_labels[scenario] for scenario in keys(scenarios)]], [nothing, "Scenarios"];
+        tellwidth = false, tellheight = true,
+        padding = (0.0f0, 0.0f0, 0.0f0, -20.0f0),
+        position = :ct, framevisible = false, groupgap = 0, titlegap = 0
+    )
+    save(joinpath(resultdir, "06-pairplot-compressed-fullrange.pdf"), f; pt_per_unit = scale)
+end
+
+# %% Plotting compressed parameters for full vs restricted range
+let
+    scale = 440 / 600
+    f = Figure(size = (440 / scale, 440 / scale); fontsize = 11 / scale, linewidth = 1)
+
+    gs = GridLayout(f[1, 1])
+
+    pairplot(
+        gs[1:length(compvars), 1:length(compvars)],
+        series(df_comp_moderate[!, [compvars...]]; color = scenario_attrs[:moderate][:color]),
+        series(df_comp_fr_moderate[!, [compvars...]]; color = Makie.ColorSchemes.batlowS[4]),
+        labels = Dict(zip(compvars, map(latex, compvars))),
+        axis = (;
+            δΔ2star = (; lims = (; low = -0.2, high = 0.2)),
+            δnstar = (; lims = (; low = -0.2, high = 0.2)),
+        ),
+        bodyaxis = (xgridvisible = true, ygridvisible = true),
+        diagaxis = (xgridvisible = true, ygridvisible = true)
+    )
+    Legend(
+        gs[1, 2],
+        [[LineElement(; color = scenario_attrs[:moderate][:color], linewidth = 2), LineElement(; color = Makie.ColorSchemes.batlowS[4], linewidth = 2)]],
+        [["Restricted", "Full range"]], ["EFT (Moderate)"];
+        tellwidth = false, tellheight = false, position = :ct, framevisible = false, groupgap = 0
+    )
+    save(joinpath(resultdir, "06-pairplot-compressed-fullrange-comparison.pdf"), f; pt_per_unit = scale)
+end
+
+# %% Analysis in primordial parameters using the compressed parameter approach
+@info "Comparing the compressed parameter approach with the primordial parameter approach..."
+df_planck_comp_moderate = let
+    cov = ComponentMatrix(
+        Symmetric(inv(F_comp + prior_to_fisher!(zero(F_comp), prior_from_scenario(:moderate, θ_comp)))),
+        ComponentArrays.getaxes(F_comp)
+    )[compvars, compvars]
+    # Resample the Planck posterior in the compressed parameter space to compare with the EFT posterior in the compressed parameter space
+    importance_resampling(
+        compressed_parameters_for_planck(df_planck_run_run, velocity_conversion, D₊s, zs, transfer_square, fiducial_compressed, cov);
+        n = 1_000
+    )
+end
+
+# Shift values of primordial distribution so it aligns with the mock, note that therefore the contours do _not_ resemble the ones in the original paper
+df_run_run_moderate_delta = copy(df_run_run_moderate)
+for var in primvars
+    mean_var = mean(df_planck_comp_moderate[!, var])
+    global df_planck_comp_moderate = DataFrames.select(df_planck_comp_moderate, :, var => ByRow((v) -> v - mean_var) => var)
+    mean_var = mean(df_run_run_moderate_delta[!, var])
+    global df_run_run_moderate_delta = DataFrames.select(df_run_run_moderate_delta, :, var => ByRow((v) -> v - mean_var) => var)
+end
+
+let
+    scale = 440 / 600
+    f = Figure(size = (440 / scale, 440 / scale); fontsize = 11 / scale, linewidth = 1)
+
+    gs = GridLayout(f[1, 1])
+
+    pairplot(
+        gs[1:length(primvars), 1:length(primvars)],
+        series(df_planck_comp_moderate[!, [primvars...]]; color = Makie.ColorSchemes.batlowS[1]),
+        series(df_run_run_moderate_delta[!, [primvars...]]; color = Makie.ColorSchemes.batlowS[5]),
+        labels = Dict(zip(primvars, map(latex, primvars))),
+        bodyaxis = (xgridvisible = true, ygridvisible = true),
+        diagaxis = (xgridvisible = true, ygridvisible = true)
+    )
+    Legend(
+        gs[1, 4],
+        [[LineElement(; color = Makie.ColorSchemes.batlowS[5], linewidth = 2), LineElement(; color = Makie.ColorSchemes.batlowS[1], linewidth = 2)]],
+        [["EFT", "Compressed"]], ["Moderate"];
+        tellwidth = false, tellheight = false, position = :ct, framevisible = false, groupgap = 0,
+    )
+    save(joinpath(resultdir, "06-pairplot-primordial-compressed-comparison.pdf"), f; pt_per_unit = scale)
+    f
+end
+
+# %% PCA analysis in primordial parameters with running of running
+@info "PCA analysis in primordial parameters with running of running"
+plot_corr_and_pca(joinpath(resultdir, "06-run-run"), F_run_run)
+
+# %% PCA analysis in primordial parameters
+@info "PCA analysis in compressed parameters"
+plot_corr_and_pca(joinpath(resultdir, "06-compressed"), F_comp)
+
 # %% Example linear power spectra plot
+@info "Plotting example linear power spectra for different αₛ and βₛ values..."
 using Printf
 let
     f = Figure(size = (440, 440); fontsize = 11, palette = (; color = Makie.ColorSchemes.batlow10))
@@ -170,13 +318,12 @@ let
         xminorticks = IntervalsBetween(9),
     )
 
-    transfer_square = CLASS.get_matter_transfer_square(collect(kslin), Aₛ, nₛ; cl = cl)
-    samples = df_run_run[1:9, :]
+    samples = df_run_run_conservative[1:9, :]
     ls = map(eachrow(sort!(samples, [:αₛ]))) do i
         lines!(
                 ax,
                 kslin,
-                kslin .^ 3 ./ (2 * π^2) .* LyαTopEFT.pslin_ΛαβCDM(transfer_square, kslin, Aₛ, nₛ, i[:αₛ], i[:βₛ]).(kslin);
+                kslin .^ 3 ./ (2 * π^2) .* lin𝐏_ΛαβCDM.(Ref(transfer_square), kslin, Aₛ, nₛ, i[:αₛ], i[:βₛ]);
                 linewidth = 1.5
             ), L" \alpha_\mathrm{s} = %$(@sprintf(\"%+1.3f\",i[:αₛ])),\; \beta_\mathrm{s} = %$(@sprintf(\"%+1.3f\",i[:βₛ]))"
     end
@@ -185,441 +332,3 @@ let
     save(joinpath(resultdir, "06-example-ps-run-run.pdf"), f)
     f
 end
-
-# %% Analysis for compressed parameters
-
-@info "Analyzing compressed parameters"
-# Priors 10%
-F_prior_comp = prior_to_fisher!(ComponentMatrix(zeros(size(F_comp)), ComponentArrays.getaxes(F_comp)), prior_from_scenario(:conservative, θ_comp))
-F_prior_comp_moderate = prior_to_fisher!(ComponentMatrix(zeros(size(F_comp)), ComponentArrays.getaxes(F_comp)), prior_from_scenario(:moderate, θ_comp))
-F_prior_comp_agressive = prior_to_fisher!(ComponentMatrix(zeros(size(F_comp)), ComponentArrays.getaxes(F_comp)), prior_from_scenario(:aggressive, θ_comp))
-# F_prior_comp_run = default_prior(θ_comp_run)
-
-df_comp = sample_from_fisher(θ_comp, F_comp; F_prior = F_prior_comp, vars = (:δΔ2star, :δnstar))
-df_comp_moderate = sample_from_fisher(θ_comp, F_comp; F_prior = F_prior_comp_moderate, vars = (:δΔ2star, :δnstar))
-df_comp_agressive = sample_from_fisher(θ_comp, F_comp; F_prior = F_prior_comp_agressive, vars = (:δΔ2star, :δnstar))
-
-default_priors = LyαTopEFT.default_prior_nuissance()
-for (k, v) in pairs(default_priors)
-    if Symbol("nuissance.$k") in propertynames(df_comp)
-        upper = v.b
-        # Enforce prior
-        global df_comp = filter(r -> v.a .<= r["nuissance.$k"] .<= upper, df_comp)
-        global df_comp_moderate = filter(r -> v.a .<= r["nuissance.$k"] .<= upper, df_comp_moderate)
-        global df_comp_agressive = filter(r -> v.a .<= r["nuissance.$k"] .<= upper, df_comp_agressive)
-    end
-end
-for (k, v) in pairs(LyαTopEFT.default_prior_ΛαCDM_compressed())
-    if Symbol(k) in propertynames(df_comp)
-        global df_comp = filter(r -> v.a .<= r["$k"] .<= v.b, df_comp)
-        global df_comp_moderate = filter(r -> v.a .<= r["$k"] .<= v.b, df_comp_moderate)
-        global df_comp_agressive = filter(r -> v.a .<= r["$k"] .<= v.b, df_comp_agressive)
-    end
-end
-
-@info "Sampled from Fisher matrix"
-
-# %% Plotting compressed parameters
-let
-    scale = 440 / 600
-    f = Figure(size = (440 / scale, 440 / scale); fontsize = 11 / scale, linewidth = 1)
-
-    gs = GridLayout(f[1, 1])
-
-    pairplot(
-        gs[1:2, 1:2],
-        PairPlots.Series(df_comp[!, [:δΔ2star, :δnstar]]; color = scenario_attrs[:conservative][:color])
-            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linewidth = 2, linestyle = scenario_attrs[:conservative][:linestyle]), PairPlots.MarginDensity(bandwidth = 2, linewidth = 2, linestyle = scenario_attrs[:conservative][:linestyle]), PairPlots.MarginQuantileText()),
-        PairPlots.Series(df_comp_moderate[!, [:δΔ2star, :δnstar]]; color = scenario_attrs[:moderate][:color])
-            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linewidth = 2, linestyle = scenario_attrs[:moderate][:linestyle]), PairPlots.MarginDensity(bandwidth = 2, linewidth = 2, linestyle = scenario_attrs[:moderate][:linestyle]), PairPlots.MarginQuantileText()),
-        PairPlots.Series(df_comp_agressive[!, [:δΔ2star, :δnstar]]; color = scenario_attrs[:aggressive][:color])
-            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linewidth = 2, linestyle = scenario_attrs[:aggressive][:linestyle]), PairPlots.MarginDensity(bandwidth = 2, linewidth = 2, linestyle = scenario_attrs[:aggressive][:linestyle]), PairPlots.MarginQuantileText()),
-        # PairPlots.Series(df_comp_run[!, [:δΔ2star, :δnstar]], scenario_attrs[:conservative]...)
-        #     => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.MarginDensity(bandwidth = 2), PairPlots.MarginQuantileText()),
-        # planck_samples_run[!, [:δΔ2star, :δnstar]] => (PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, color = c3), PairPlots.MarginDensity(bandwidth = 2, color = c3)),
-        labels = Dict(
-            :δΔ2star => L"\Delta\left(\Delta^2_\star\right)",
-            :δnstar => L"\Delta n_\star",
-            :δαstar => L"\Delta\alpha_\star",
-        ),
-
-        axis = (;
-            δΔ2star = (;
-                lims = (; low = LyαTopEFT.default_prior_ΛαCDM_compressed()[:δΔ2star].a, high = 0.5),
-            ),
-            δnstar = (;
-                lims = (; low = LyαTopEFT.default_prior_ΛαCDM_compressed()[:δnstar].a, high = LyαTopEFT.default_prior_ΛαCDM_compressed()[:δnstar].b),
-            ),
-        ),
-        bodyaxis = (xgridvisible = true, ygridvisible = true),
-        diagaxis = (xgridvisible = true, ygridvisible = true)
-    )
-    Legend(
-        gs[1, 2],
-        [[LineElement(; scenario_attrs[:conservative]..., linewidth = 2), LineElement(; scenario_attrs[:moderate]..., linewidth = 2), LineElement(; scenario_attrs[:aggressive]..., linewidth = 2)]],
-        [["Conservative", "Moderate", "Aggressive"]],
-        ["Scenarios"],
-        tellwidth = false,
-        tellheight = false,
-        framevisible = false,
-    )
-    save(joinpath(resultdir, "06-pairplot-compressed-gaussian=$(gaussian_analysis).pdf"), f; pt_per_unit = scale)
-end
-# %% Analysis for compressed parameters for full DESI range of data
-
-@info "Analyzing compressed parameters"
-# Load DESI as reference
-df_comp_desi = DataFrame(
-    rand(
-        MvNormal(
-            Vector(θ_comp[(:δΔ2star, :δnstar)]),
-            Symmetric(
-                [
-                    0.032^2 (-0.1738 * 0.032 * 0.019);
-                    (-0.1738 * 0.032 * 0.019) 0.019^2
-                ]
-            )
-        ), 100_000
-    )', ComponentArrays.labels(θ_comp[(:δΔ2star, :δnstar)])
-)
-
-F_prior_comp_fr_conservative = prior_to_fisher!(
-    ComponentMatrix(zeros(size(F_comp_fr)), ComponentArrays.getaxes(F_comp_fr)), prior_from_scenario(:conservative, params_comp_nt)
-)
-F_prior_comp_fr_moderate = prior_to_fisher!(
-    ComponentMatrix(zeros(size(F_comp_fr)), ComponentArrays.getaxes(F_comp_fr)), prior_from_scenario(:moderate, params_comp_nt)
-)
-F_prior_comp_fr_aggressive = prior_to_fisher!(
-    ComponentMatrix(zeros(size(F_comp_fr)), ComponentArrays.getaxes(F_comp_fr)), prior_from_scenario(:aggressive, params_comp_nt)
-)
-F_prior_comp_fr_fix = prior_to_fisher!(
-    ComponentMatrix(zeros(size(F_comp_fr)), ComponentArrays.getaxes(F_comp_fr)),
-    merge_recursive(
-        prior_from_scenario(:aggressive, params_comp_nt),
-        (;
-            bias = (;
-                α_β = Normal(params_comp_nt.bias.α_β, 1.0e-10),
-                γ_β = Normal(params_comp_nt.bias.γ_β, 1.0e-10),
-                α_ct = Normal(params_comp_nt.bias.α_ct, 1.0e-10),
-                γ_ct = Normal(params_comp_nt.bias.γ_ct, 1.0e-10),
-            ),
-        )
-    )
-)
-
-df_comp_fr_conservative = sample_from_fisher(θ_comp, F_comp_fr; F_prior = F_prior_comp_fr_conservative, vars = (:δΔ2star, :δnstar, :nuissance))
-df_comp_fr_moderate = sample_from_fisher(θ_comp, F_comp_fr; F_prior = F_prior_comp_fr_moderate, vars = (:δΔ2star, :δnstar, :nuissance))
-df_comp_fr_aggressive = sample_from_fisher(θ_comp, F_comp_fr; F_prior = F_prior_comp_fr_aggressive, vars = (:δΔ2star, :δnstar, :nuissance))
-df_comp_fr_fix = sample_from_fisher(θ_comp, F_comp_fr; F_prior = F_prior_comp_fr_fix, vars = (:δΔ2star, :δnstar, :nuissance))
-
-@info "Sampled"
-# %% Cut away samples outside prior range for the nuissance parameters
-default_priors = LyαTopEFT.default_prior_nuissance()
-for (k, v) in pairs(default_priors)
-    if Symbol("nuissance.$k") in propertynames(df_comp_fr_conservative)
-        upper = v.b
-        # Enforce prior
-        global df_comp_fr_fix = filter(r -> v.a .<= r["nuissance.$k"] .<= upper, df_comp_fr_fix)
-        global df_comp_fr_conservative = filter(r -> v.a .<= r["nuissance.$k"] .<= upper, df_comp_fr_conservative)
-        global df_comp_fr_moderate = filter(r -> v.a .<= r["nuissance.$k"] .<= upper, df_comp_fr_moderate)
-        global df_comp_fr_aggressive = filter(r -> v.a .<= r["nuissance.$k"] .<= upper, df_comp_fr_aggressive)
-    end
-end
-for (k, v) in pairs(LyαTopEFT.default_prior_ΛαCDM_compressed())
-    if Symbol(k) in propertynames(df_comp)
-        global df_comp = filter(r -> v.a .<= r["$k"] .<= v.b, df_comp)
-        global df_comp_moderate = filter(r -> v.a .<= r["$k"] .<= v.b, df_comp_moderate)
-        global df_comp_agressive = filter(r -> v.a .<= r["$k"] .<= v.b, df_comp_agressive)
-    end
-end
-# %% Plotting compressed parameters for full DESI range of data
-let
-    scale = 440 / 600
-    f = Figure(size = (440 / scale, 440 / scale); fontsize = 11 / scale, linewidth = 1)
-
-    gs = GridLayout(f[1, 1])
-
-    pairplot(
-        gs[1:2, 1:2],
-        PairPlots.Series(df_comp_fr_conservative[!, ["δΔ2star", "δnstar"]]; color = scenario_attrs[:conservative][:color])
-            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linewidth = 1, linestyle = scenario_attrs[:conservative][:linestyle]), PairPlots.MarginDensity(bandwidth = 2, linewidth = 2, linestyle = scenario_attrs[:conservative][:linestyle]), PairPlots.MarginQuantileText()),
-        PairPlots.Series(df_comp_fr_moderate[!, ["δΔ2star", "δnstar"]]; color = scenario_attrs[:moderate][:color])
-            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linewidth = 1, linestyle = :solid), PairPlots.MarginDensity(bandwidth = 2, linewidth = 2, linestyle = :solid), PairPlots.MarginQuantileText()),
-        PairPlots.Series(df_comp_fr_aggressive[!, ["δΔ2star", "δnstar"]]; color = scenario_attrs[:aggressive][:color])
-            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linewidth = 1, linestyle = :solid), PairPlots.MarginDensity(bandwidth = 2, linewidth = 2, linestyle = :solid), PairPlots.MarginQuantileText()),
-        PairPlots.Series(df_comp_fr_fix[!, ["δΔ2star", "δnstar"]]; color = Makie.ColorSchemes.batlowS[2])
-            => (PairPlots.Contourf(alpha = 0.75, sigmas = [1, 2], bandwidth = 2), PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linewidth = 1, linestyle = :solid), PairPlots.MarginDensity(bandwidth = 2, linewidth = 2, linestyle = :solid), PairPlots.MarginQuantileText()),
-        PairPlots.Series(df_comp_desi[!, [:δΔ2star, :δnstar]]; color = :red)
-            => (PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linewidth = 2, linestyle = :dot), PairPlots.MarginDensity(bandwidth = 2, linewidth = 2, linestyle = :dot)),
-        labels = Dict(
-            :δΔ2star => L"\Delta\left(\Delta^2_\star\right)",
-            :δnstar => L"\Delta n_\star",
-        ),
-        axis = (;
-            δΔ2star = (;
-                lims = (; low = LyαTopEFT.default_prior_ΛαCDM_compressed()[:δΔ2star].a, high = 0.5),
-            ),
-            δnstar = (;
-                lims = (; low = LyαTopEFT.default_prior_ΛαCDM_compressed()[:δnstar].a, high = LyαTopEFT.default_prior_ΛαCDM_compressed()[:δnstar].b),
-            ),
-        ),
-        bodyaxis = (xgridvisible = true, ygridvisible = true),
-        diagaxis = (xgridvisible = true, ygridvisible = true)
-    )
-    Legend(
-        gs[1, 2],
-        [[LineElement(; color = :red, linewidth = 2, linestyle = :dot), LineElement(; color = Makie.ColorSchemes.batlowS[2], linewidth = 2)], [LineElement(; scenario_attrs[:conservative]..., linewidth = 2), LineElement(; scenario_attrs[:moderate]..., linewidth = 2), LineElement(; scenario_attrs[:aggressive]..., linewidth = 2)]],
-        [["DESI (Chaves-Montero+26)", "Fix EFT w/o flux"], ["Conservative", "Moderate", "Aggressive"]],
-        [nothing, "Scenarios"],
-        tellwidth = false,
-        tellheight = true,
-        padding = (0.0f0, 0.0f0, 0.0f0, -20.0f0),
-        position = :ct,
-        framevisible = false,
-        groupgap = 0,
-        titlegap = 0
-    )
-    save(joinpath(resultdir, "06-pairplot-compressed-fullrange-gaussian=$(gaussian_analysis).pdf"), f; pt_per_unit = scale)
-end
-
-# %% PCA analysis in primordial parameters
-@info "PCA analysis in primordial parameters"
-λ_run, V_run = eigen(Matrix(F_run));
-σ_pc_run = 1.0 ./ sqrt.(abs.(λ_run));
-
-# %% Plot PCA decomposition
-let
-    param_names = LyαTopEFT.getprettylabel.(Symbol.(last.(split.(ComponentArrays.labels(θ_run), "."))))
-    n_params = length(param_names)
-
-    f = Figure(size = (440, 350), fontsize = 11)
-    # Correlation matrix
-    ax = Makie.Axis(
-        f[1, 1];
-        aspect = DataAspect(),
-        xticks = (1:n_params, param_names),
-        xticklabelrotation = 45,
-        yticks = (1:n_params, reverse(param_names)),
-        yticklabelsize = 9,
-        xticklabelsize = 9,
-    )
-    mask = [i >= j for i in 1:n_params, j in 1:n_params]
-    corr_run_mask = Matrix(corr_run) .* mask
-    corr_run_mask[.!mask] .= NaN
-    hm = heatmap!(
-        ax,
-        reverse(corr_run_mask, dims = 1)',
-        colormap = :vik,
-        colorrange = (-1, 1),
-        nan_color = :white
-    )
-    for i in 1:n_params
-        for j in 1:i
-            i_rev = n_params - i + 1
-            if abs(corr_run_mask[i, j]) >= 0.4
-                text!(
-                    ax, j, i_rev,
-                    text = string(round(corr_run_mask[i, j], digits = 2)),
-                    align = (:center, :center),
-                    fontsize = 6,
-                    color = :white,
-                )
-            end
-        end
-    end
-    Colorbar(f[1, 2], hm, label = "Correlation")
-    save(joinpath(resultdir, "06-corr-prim-run-gaussian=$(gaussian_analysis).pdf"), f)
-
-    f = Figure(size = (440, 360), fontsize = 11)
-    # Eigenvector heatmap
-    pc_labels = ["PC$i\nσ=$(round(σ_pc_run[i], sigdigits = 2))" for i in eachindex(λ_run)]
-    ax = Makie.Axis(
-        f[1, 1],
-        aspect = DataAspect(),
-        xticks = (1:n_params, param_names),
-        xticklabelrotation = π / 4,
-        xticklabelsize = 9,
-        yticks = (1:n_params, pc_labels),
-        yticklabelsize = 6,
-    )
-    hm2 = heatmap!(ax, V_run, colormap = :vik, colorrange = (-1, 1))
-    for i in eachindex(λ_run), j in eachindex(λ_run)
-        if abs(V_run[j, i]) >= 0.4
-            text!(
-                ax, j, i,
-                text = string(round(V_run[j, i], digits = 2)),
-                align = (:center, :center),
-                fontsize = 6,
-                color = :white,
-            )
-        end
-    end
-    Colorbar(f[1, 2], hm2, label = "Component weight")
-
-    save(joinpath(resultdir, "06-PCA-decomposition-prim-run-gaussian=$(gaussian_analysis).pdf"), f)
-    f
-end
-@info "Done"
-
-# %% PCA analysis in primordial parameters with running of running
-@info "PCA analysis in primordial parameters with running of running"
-λ_run_run, V_run_run = eigen(Matrix(F_run_run));
-σ_pc_run_run = 1.0 ./ sqrt.(abs.(λ_run_run));
-
-# %% Plot PCA decomposition
-let
-    param_names = LyαTopEFT.getprettylabel.(Symbol.(last.(split.(ComponentArrays.labels(θ_run_run), "."))))
-    n_params = length(param_names)
-
-    f = Figure(size = (440, 350), fontsize = 11)
-    # Correlation matrix
-    ax = Makie.Axis(
-        f[1, 1];
-        aspect = DataAspect(),
-        xticks = (1:n_params, param_names),
-        xticklabelrotation = 45,
-        yticks = (1:n_params, reverse(param_names)),
-        yticklabelsize = 9,
-        xticklabelsize = 9,
-    )
-    mask = [i >= j for i in 1:n_params, j in 1:n_params]
-    corr_run_run_mask = Matrix(corr_run_run) .* mask
-    corr_run_run_mask[.!mask] .= NaN
-    hm = heatmap!(
-        ax,
-        reverse(corr_run_run_mask, dims = 1)',
-        colormap = :vik,
-        colorrange = (-1, 1),
-        nan_color = :white
-    )
-    for i in 1:n_params
-        for j in 1:i
-            i_rev = n_params - i + 1
-            if abs(corr_run_run_mask[i, j]) >= 0.4
-                text!(
-                    ax, j, i_rev,
-                    text = string(round(corr_run_run_mask[i, j], digits = 2)),
-                    align = (:center, :center),
-                    fontsize = 6,
-                    color = :white,
-                )
-            end
-        end
-    end
-    Colorbar(f[1, 2], hm, label = "Correlation")
-    save(joinpath(resultdir, "06-corr-prim-run-run-gaussian=$(gaussian_analysis).pdf"), f)
-
-    f = Figure(size = (440, 360), fontsize = 11)
-    # Eigenvector heatmap
-    pc_labels = ["PC$i\nσ=$(round(σ_pc_run_run[i], sigdigits = 2))" for i in eachindex(λ_run_run)]
-    ax = Makie.Axis(
-        f[1, 1],
-        aspect = DataAspect(),
-        xticks = (1:n_params, param_names),
-        xticklabelrotation = π / 4,
-        xticklabelsize = 9,
-        yticks = (1:n_params, pc_labels),
-        yticklabelsize = 6,
-    )
-    hm2 = heatmap!(ax, V_run_run, colormap = :vik, colorrange = (-1, 1))
-    for i in eachindex(λ_run_run), j in eachindex(λ_run_run)
-        if abs(V_run_run[j, i]) >= 0.4
-            text!(
-                ax, j, i,
-                text = string(round(V_run_run[j, i], digits = 2)),
-                align = (:center, :center),
-                fontsize = 6,
-                color = :white,
-            )
-        end
-    end
-    Colorbar(f[1, 2], hm2, label = "Component weight")
-
-    save(joinpath(resultdir, "06-PCA-decomposition-prim-run-run-gaussian=$(gaussian_analysis).pdf"), f)
-    f
-end
-@info "Done"
-
-# %% PCA analysis in primordial parameters
-@info "PCA analysis in compressed parameters"
-λ_comp, V_comp = eigen(Matrix(F_comp));
-σ_pc_comp = 1.0 ./ sqrt.(abs.(λ_comp));
-
-# λ_comp_run, V_comp_run = eigen(Matrix(F_comp_run));
-# σ_pc_comp_run = 1.0 ./ sqrt.(abs.(λ_comp_run));
-# corr_comp_run = corr_from_fisher(F_comp_run; F_prior = F_prior_comp_run)
-
-# %% Plot PCA decomposition
-let
-    param_names = LyαTopEFT.getprettylabel.(Symbol.(last.(split.(ComponentArrays.labels(θ_comp), "."))))
-    n_params = length(param_names)
-
-    f = Figure(size = (440, 360), fontsize = 11)
-
-    # Correlation matrix
-    ax = Makie.Axis(
-        f[1, 1];
-        aspect = DataAspect(),
-        xticks = (1:n_params, param_names),
-        xticklabelrotation = 45,
-        yticks = (1:n_params, reverse(param_names)),
-        yticklabelsize = 9,
-        xticklabelsize = 9,
-    )
-    mask = [i > j for i in 1:n_params, j in 1:n_params]
-    corr_comp_mask = Matrix(corr_comp) .* mask
-    corr_comp_mask[.!mask] .= NaN
-    hm = heatmap!(
-        ax,
-        reverse(corr_comp_mask, dims = 1)',
-        colormap = :vik,
-        colorrange = (-1, 1),
-        nan_color = :white
-    )
-    for i in 1:n_params
-        for j in 1:(i - 1)
-            i_rev = n_params - i + 1
-            if abs(corr_comp_mask[i, j]) >= 0.3
-                text!(
-                    ax, j, i_rev,
-                    text = string(round(corr_comp_mask[i, j], digits = 2)),
-                    align = (:center, :center),
-                    fontsize = 6,
-                    color = :white,
-                )
-            end
-        end
-    end
-    Colorbar(f[1, 2], hm, label = "Correlation")
-    save(joinpath(resultdir, "06-corr-comp-gaussian=$(gaussian_analysis).pdf"), f)
-
-    # PCA vectors
-    f = Figure(size = (440, 360), fontsize = 11)
-    # Eigenvector heatmap
-    pc_labels = ["PC$i\nσ=$(round(σ_pc_comp[i], sigdigits = 2))" for i in eachindex(λ_comp)]
-    ax = Makie.Axis(
-        f[1, 1],
-        aspect = DataAspect(),
-        xticks = (1:n_params, param_names),
-        xticklabelrotation = π / 4,
-        xticklabelsize = 9,
-        yticks = (1:n_params, pc_labels),
-        yticklabelsize = 6,
-    )
-    hm2 = heatmap!(ax, V_comp, colormap = :vik, colorrange = (-1, 1))
-    for i in eachindex(λ_comp), j in eachindex(λ_comp)
-        if abs(V_comp[j, i]) >= 0.3
-            text!(
-                ax, j, i,
-                text = string(round(V_comp[j, i], digits = 2)),
-                align = (:center, :center),
-                fontsize = 6,
-                color = :white,
-            )
-        end
-    end
-    Colorbar(f[1, 2], hm2, label = "Component weight")
-
-    save(joinpath(resultdir, "06-PCA-decomposition-comp-gaussian=$(gaussian_analysis).pdf"), f)
-end
-@info "Done"

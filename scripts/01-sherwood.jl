@@ -1,4 +1,5 @@
 # %% Setup
+@info "Running Sherwood simulation analysis..."
 include("00-setup.jl")
 
 # %% Generate linear PS with the Sherwood cosmo parameters
@@ -10,7 +11,7 @@ nₛ = 0.961
 ΩΛ = 0.692
 h = 0.678
 
-@info "Calculating linear PS..."
+@info "Re-Calculating linear power spectrum for Sherwood baseline parameters..."
 cl = CLASS.get_classy().Class()
 
 cl.set(
@@ -30,86 +31,69 @@ cl.compute()
 velocity_conversion = CLASS.get_velocity_conversion(zs; cl = cl)
 D₊s = CLASS.growth_CLASS(zs; cl = cl)
 pslin = CLASS.ps_CLASS(kslin; cl = cl)
-@info "Linear PS calculated"
 
 # %% Load the sim
-@info "Loading simulation..."
+@info "Loading simulation data..."
 # q_max = 0.042
 data = load_data(:SHERWOOD, zs; datadir, k_cuts = (q_min, q_max))
-scale = 1 .* ((1 .+ zs) ./ 4) .^ 2.6
-data = merge(data, (; P = data.P .* scale, P_vec = vecflattened(data.P .* scale), σ = data.σ .* scale, Σ = PDMat(Diagonal(vecflattened(data.σ .* scale)))))
-@info "Simulation loaded"
+scale = 1.2 .* ((1 .+ zs) ./ 4) .^ 2.6
+data = LymanDataModel(data; flux𝐏 = data.flux𝐏 .* scale, σ = data.σ .* scale, Σ = PDMat(Diagonal((vecflattened(data.σ .* scale)) .^ 2)))
 
 # %% Compute 1D PS
-@info "Computing 1D PS..."
-ps1d = LyαTopEFT.solve_oneloop_and_project(pslin, D₊s, velocity_conversion, zs)
-@info "1D PS computed"
+@info "Computing 1D power spectrum..."
+ps1d = model_1D𝐏(model_lin𝐏(pslin), D₊s, velocity_conversion, zs)()
 
 # %% Setup Turing model without contaminants
 @info "Setting up Turing model..."
-model = LyαTopEFT.model_1d(
-    ps1d, data; fit_LyaSiIII = false, fit_LyaSiII = false, fit_SiII_SiII = false, fit_hcd = false
-)
-@info "Turing model set up"
+model = model_flux𝐏(data; model_1D𝐏 = model_1D𝐏(ps1d), model_metals = model_metals_off(), model_hcds = model_hcds_off())
 
 # %% Calculate best-fit point
 @info "Calculating best-fit point..."
 mle = let
-    params = VarNamedTuple(;
-        bias = VarNamedTuple(;
-            α_β = -1.0,
-            γ_β = -0.5,
-            α_F = 0.02,
-            γ_F = 4.0,
-            α_ct = 20.0,
-            γ_ct = 1.5,
-        ),
-    )
-    maximum_likelihood(
-        model, LBFGS(); initial_params = InitFromParams(params), maxiters = 100_000
-    )
+    params = (; α_β = -1.0, γ_β = -0.5, α_F = 0.02, γ_F = 4.0, α_ct = -20.0, γ_ct = 1.5)
+    maximum_likelihood(model, LBFGS(); initial_params = InitFromParams(params), maxiters = 100_000)
 end
-@info "Best-fit point calculated"
 
 # %% Calculate χ²
-save_mode_diagnostic("01-sherwood-best-fit.txt", mle, ps1d, data; description = "Sherwood best fit summary", include_nuissance = false)
-@info "Diagnostics saved"
+@info "Saving best-fit summary..."
+save_mode_diagnostic("01-sherwood-best-fit.txt", model, mle, data; description = "Sherwood best fit summary")
 
 # %% Plot the best-fit results
+@info "Plotting best-fit results..."
 let
-    qsplot = [logrange(extrema(data.qs[i])..., 1000) for i in eachindex(zs)]
-    params_bf = LyαTopEFT.BiasParameters(; NamedTuple(mle.params[@varname(bias)])...)
-    ps1deft = LyαTopEFT.ps1d_eft(Float64, qsplot, zs, ps1d; bias_params = params_bf)
+    qsplot = VectorOfArrays([range(q_min, q_max, length = 100) for i in eachindex(zs)])
+    m_bf = (model | mle.params)()
+    ps1deft = flux𝐏(data, m_bf; qs = qsplot)
 
     f = Figure(size = (440, 250); fontsize = 11, palette = (color = cgrad(:batlow, length(zs); categorical = true),))
     ax = Makie.Axis(
         f[1, 1];
         yscale = log10,
         xlabel = L"k \quad \left[\mathrm{s}\,\mathrm{km}^{-1}\right]",
-        ylabel = L"A(z)\; k \; P_{\mathrm{1D}}(k)",
-        limits = ((0.0, 0.03), (3.0e-2, 1.0)),
-        yticks = [1.0e-2, 1.0e-1, 1.0e0],
+        ylabel = L"A(z)\; k \; P_{\mathrm{1D}}(k) / \pi",
+        limits = ((0.0, 0.03), (1.0e-2, 1.0)),
+        yticks = LogTicks(-2:0),
         yminorticksvisible = true, yminorgridvisible = true,
-        yminorticks = vcat((2:9) .* 1.0e-2, (2:9) .* 1.0e-1)
+        yminorticks = IntervalsBetween(9),
     )
     entries = map(Iterators.reverse(enumerate(zs))) do (i_z, z)
         _line = lines!(
             qsplot[i_z],
-            scale[i_z] .* qsplot[i_z] .* ps1deft[i_z];
+            scale[i_z] .* qsplot[i_z] .* ps1deft[i_z] / π;
             label = L"z = %$(string(z))",
             color = Cycled(i_z),
         )
         errorbars!(
             data.qs[i_z],
-            scale[i_z] .* data.qs[i_z] .* data.P[i_z],
-            scale[i_z] .* data.qs[i_z] .* data.σ[i_z];
+            scale[i_z] .* data.qs[i_z] .* data.flux𝐏[i_z] / π,
+            scale[i_z] .* data.qs[i_z] .* data.σ[i_z] / π;
             whiskerwidth = 5,
             linewidth = 0.5,
             color = :black
         )
         _scatter = scatter!(
             data.qs[i_z],
-            scale[i_z] .* data.qs[i_z] .* data.P[i_z],
+            scale[i_z] .* data.qs[i_z] .* data.flux𝐏[i_z] / π,
             color = Cycled(i_z),
             strokecolor = :black,
             strokewidth = 0.5,
@@ -118,12 +102,9 @@ let
         [_line, _scatter]
     end
     axislegend(
-        ax,
-        entries,
-        [L"z = %$(string(z))" for z in reverse(zs)], ;
-        rowgap = 0, nbanks = 2, position = :rb, labelsize = 9, orientation = :horizontal
+        ax, entries, [L"z = %$(string(z))" for z in reverse(zs)];
+        rowgap = 0, nbanks = 2, position = :lt, labelsize = 9, orientation = :horizontal
     )
     save(joinpath(resultdir, "01-sherwood-ps1d.pdf"), f; backend = CairoMakie, pt_per_unit = 1.0)
     f
 end
-@info "Plot saved"

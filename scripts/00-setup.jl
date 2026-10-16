@@ -1,7 +1,6 @@
 # %% Imports
 # Data loading
 using DataFrames
-using DataInterpolations
 using DelimitedFiles
 using FITSIO
 using JLD2
@@ -14,25 +13,24 @@ using LaTeXStrings
 using MathTeXEngine
 using CairoMakie
 using PairPlots
+using Colors
 # Statistics
 using Turing
 using FlexiChains
 using OptimizationOptimJL
 using StatsBase
 using Distributions
-using NamedTupleTools
 # Calculations
 using ComponentArrays
-using ForwardDiff
-using OhMyThreads
-using ProgressMeter
-using MultiThreadedCaches
+using CurveFit
+using FastInterpolations
+using Roots
+# Main package
+using Revise
+using LoopsInTheForest
 
 # %% Include
-include("../src/CosmoCore.jl")
-using .CosmoCore
-include("../src/CLASS.jl")
-include("../src/LyaTopEFT.jl")
+include("../modules/CLASS.jl")
 
 # %% Data loading
 """
@@ -50,6 +48,14 @@ function load_data(source::Symbol, zs::Vector; datadir = joinpath(@__DIR__, "dat
     else
         error("Unknown data source: $source")
     end
+end
+
+function _get_F̄s_DESI(zs)
+    df = DataFrame(
+        zs = [2.2, 2.4, 2.6, 2.8, 3.0, 3.2, 3.4, 3.6, 3.8, 4.0, 4.2],
+        F̄s = [0.8147, 0.7905, 0.7639, 0.7306, 0.6851, 0.6347, 0.5804, 0.5317, 0.4812, 0.4297, 0.3775]
+    )
+    return df[in.(df.zs, Ref(zs)), :F̄s]
 end
 
 function _load_DESI_DR1_QMLE(
@@ -88,32 +94,32 @@ function _load_DESI_DR1_QMLE(
 
     qs = partitioned(data[full_mask, :K], parts)
     P = partitioned(data[full_mask, :PLYA], parts)
-    P_vec = vecflattened(P) # Pre-calculate vectorial form to match Σ
     σ = partitioned(data[full_mask, :E_PK], parts)
     Σ = PDMat(Symmetric(cov[full_mask, full_mask])) # Pre-calculate decomposition
 
-    return (; zs, qs, P, P_vec, σ, Σ)
+    return LymanDataModel(zs, qs, P, σ, Σ, _get_F̄s_DESI(zs))
+end
+
+function get_DESI_compressed_covariance(; scale = 1.0)
+    return scale * Symmetric(
+        [
+            0.032^2 (-0.1738 * 0.032 * 0.019);
+            (-0.1738 * 0.032 * 0.019) 0.019^2
+        ]
+    )
 end
 
 function _load_SHERWOOD(zs, datadir; k_cuts = (1.0e-3, 1.0e-1))
     path = joinpath(datadir, "SHERWOOD")
 
-    qs = nothing
-    P = nothing
-    σ = nothing
-
-    for (i, z) in enumerate(zs)
+    tables = map(zs) do z
         file = joinpath(path, "P1D_z$(round(z; sigdigits = 2))_with_errors.dat")
-        data = readdlm(file)
-        if qs isa Nothing
-            qs = zeros(size(data, 1), length(zs))
-            P = zeros(size(data, 1), length(zs))
-            σ = zeros(size(data, 1), length(zs))
-        end
-        qs[:, i] = data[:, 1]
-        P[:, i] = data[:, 2]
-        σ[:, i] = data[:, 3]
+        readdlm(file, Float64)::Matrix{Float64}
     end
+
+    qs = stack(t -> t[:, 1], tables)
+    P = stack(t -> t[:, 2], tables)
+    σ = stack(t -> t[:, 3], tables)
 
     mask = (qs .> k_cuts[1]) .& (qs .< k_cuts[2])
     parts = eachcol(mask) .|> count
@@ -125,18 +131,17 @@ function _load_SHERWOOD(zs, datadir; k_cuts = (1.0e-3, 1.0e-1))
 
     Σ = Diagonal(vecflattened(σ_cut) .^ 2)
 
-    return (; zs, qs = qs_cut, P = P_cut, P_vec = vecflattened(P_cut), σ = σ_cut, Σ)
+    return LymanDataModel(zs, qs_cut, P_cut, σ_cut, Σ, zeros(size(zs)))
 end
 
-function _load_MOCK(zs, datadir; k_cuts = (1.0e-3, 2.8e-2), gaussian = false)
+function _load_MOCK(zs, datadir; k_cuts = (1.0e-3, 2.8e-2))
     path = joinpath(datadir, "MOCK")
     file = joinpath(path, "mock_lcdm.jld2")
 
-    @info "Loading MOCK data from $(joinpath(path, file))"
+    @info "Loading MOCK data from $file"
+    df, cov, zs_file, meanflux, input = load(file, "df", "cov", "zs", "meanflux", "input")
 
-    fh = jldopen(joinpath(path, file), "r")
-    df = fh["df"]
-    cov = fh["cov"]
+    F̄s = meanflux[indexin(zs, zs_file)]
     mask = in.(df.z, Ref(zs)) .& (k_cuts[1] .<= df.k) .& (df.k .<= k_cuts[2])
 
     parts = [count(==(z), df[mask, :z]) for z in zs]
@@ -145,12 +150,167 @@ function _load_MOCK(zs, datadir; k_cuts = (1.0e-3, 2.8e-2), gaussian = false)
     qs = partitioned(df[mask, :k], parts)
     σ = partitioned(df[mask, :σ], parts)
 
-    Σ = (gaussian) ?
-        Diagonal(vecflattened(σ) .^ 2) :
-        PDMat(cov[mask, mask])
+    Σ = PDMat(cov[mask, mask])
 
-    return (; zs, qs = qs, P = P, P_vec = vecflattened(P), σ = σ, Σ), fh["params"], fh["params_bias"], fh["params_metals"], fh["params_hcd"]
+    fluxinput = LymanFluxInput(input.𝐏s[indexin(zs, zs_file)], input.bias, input.metals, input.hcds)
+
+    return LymanDataModel(zs, qs, P, σ, Σ, F̄s), fluxinput
 end
+
+function scale_mock(data::LymanDataModel, scale = 0.5)
+    return LymanDataModel(data.zs, data.qs, data.flux𝐏, sqrt(scale) * data.σ, scale * data.Σ, data.F̄s)
+end
+
+# %% Turing models
+
+"""
+	T_αβγδ(k, α, β, γ, δ)
+
+Transfer function:
+```math
+T(k) = (1 - δ)\\left[1 + (α k)^β\\right]^γ + δ
+```
+"""
+T²_αβγδ(k, α, β, γ, δ) = (1 - δ) * (1 + (α * k)^β)^γ + δ
+
+"""
+    lin𝐏_αβγδ(lin𝐏, k, α, β, γ, δ)
+
+Modified linear PS:
+```math
+P_\\mathrm{lin}(k) = P(k) × T^2(k)
+```
+"""
+lin𝐏_αβγδ(lin𝐏, k, α, β, γ, δ) = lin𝐏(k) * T²_αβγδ(k, α, β, γ, δ)^2
+
+@model function model_lin𝐏_αβγδ(lin𝐏)
+    # Priors on parameters
+    α ~ LogUniform(0.09, 10.1)
+    β ~ Uniform(0.5, 5.0)
+    γ ~ Uniform(-5.0, 0.0)
+    δ ~ Uniform(0.0, 1.0)
+
+    ks = logrange(minimum(lin𝐏.x), maximum(lin𝐏.x), 1000)
+    lin𝐏_mod = LogLogInterpolation(ks, lin𝐏_αβγδ.(Ref(lin𝐏), ks, α, β, γ, δ); extrap = Extrap(:extend))
+
+    return lin𝐏_mod
+end
+
+function extract_compressed_parameters(
+        pslin, zs, D₊s, velocity_conversion;
+        qₚ = 0.009, zₚ = 3.0, factor_min = 0.5, factor_max = 2.0, deg = 2
+    )
+    i_z = argmin(abs.(zs .- zₚ))
+
+    # The range the parameters should be extracted over
+    qₚ_min = qₚ * factor_min
+    qₚ_max = qₚ * factor_max
+    qs = logrange(qₚ_min, qₚ_max, 100)
+
+    # The values are extracted in velocity space
+    pslin_kms(q) = D₊s[i_z]^2 * velocity_conversion[i_z]^3 * pslin(velocity_conversion[i_z] * q)
+
+    # Fit a polynomial to the values in log-log and velocity space
+    prob = CurveFitProblem(log.(qs ./ qₚ), log.(pslin_kms.(qs)))
+    sol = solve(prob, PolynomialFitAlgorithm(degree = deg))
+
+    # the values are found as the fit coefficients
+    Δ2star = exp(sol.u[1]) * qₚ^3 / (2.0 * π^2)
+    nstar = sol.u[2]
+    αstar = 2.0 * sol.u[3] # factor of 2 taken from https://github.com/igmhub/LaCE/blob/main/lace/cosmo/fit_linP.py
+    return Δ2star, nstar, αstar
+end
+
+@model function model_lin𝐏_αβγδ_compressed(lin𝐏, y, Σ, zs, D₊s, velocity_conversion)
+    # Priors on parameters
+    α ~ LogUniform(0.01, 10.0)
+    β ~ Uniform(0.5, 5.0)
+    γ ~ Uniform(-5.0, 0.0)
+    δ ~ Uniform(0.0, 1.0)
+
+    ks = logrange(minimum(lin𝐏.x), maximum(lin𝐏.x), 1000)
+    lin𝐏_mod = LogLogInterpolation(ks, lin𝐏_αβγδ.(Ref(lin𝐏), ks, α, β, γ, δ); extrap = Extrap(:extend))
+
+    # Extract the compressed parameters
+    compressed_params = extract_compressed_parameters(lin𝐏_mod, zs, D₊s, velocity_conversion)
+    Δ2star := compressed_params[1]
+    nstar := compressed_params[2]
+    αstar := compressed_params[3] # Not included in likelihood
+
+    # Likelihood
+    y ~ MvNormal([Δ2star, nstar], Σ)
+end
+
+"""
+	lin𝐏_ΛCDM( T², ks, Aₛ, nₛ, αₛ = 0.0, βₛ = 0.0; kₚ = 0.05 / 0.6781)
+
+Modified linear PS:
+```math
+P_\\mathrm{lin}(k) = Aₛ × T(k)^2 × \\left(\\frac{k}{kₚ}\\right)^{nₛ - 1 + 0.5 αₛ \\log(k/kₚ) + 1/6 βₛ \\log^2(k/kₚ)} × 2π^2 / k^3
+```
+"""
+lin𝐏_ΛαβCDM(T², ks, Aₛ, nₛ, αₛ = 0.0, βₛ = 0.0; kₚ = 0.05 / 0.6781) = Aₛ .* T².(ks) .* (ks ./ kₚ) .^ (nₛ .- 1 .+ 0.5 .* αₛ * log.(ks ./ kₚ) .+ 1 ./ 6 .* βₛ * log.(ks ./ kₚ) .^ 2) .* 2 .* π .^ 2 ./ ks .^ 3
+
+@model function model_lin𝐏_ΛαβCDM(T²)
+    Aₛ1e9 ~ Uniform(1.0, 3.4)
+    nₛ ~ Uniform(0.7, 1.3)
+    αₛ ~ Uniform(-0.1, 0.1)
+    βₛ ~ Uniform(-0.1, 0.1)
+
+    Aₛ := Aₛ1e9 * 1.0e-9
+
+    ks = logrange(minimum(T².x), maximum(T².x), 1000)
+    lin𝐏_mod = LogLogInterpolation(ks, lin𝐏_ΛαβCDM.(Ref(T²), ks, Aₛ, nₛ, αₛ, βₛ); extrap = Extrap(:extend))
+
+    return lin𝐏_mod
+end
+
+
+"""
+Convert the compressed parameters to the primordial parameters. Conversion taken from arXiv:2604.09407 [astro-ph.CO].
+"""
+function compressed_to_primordial(
+        compressed_params, δ_compressed_params, fid_params, zs, velocity_conversion;
+        kₛ = 0.05 / 0.6781, qₚ = 0.009, zₚ = 3.0
+    )
+    # Convert cutoffs
+    i_z = argmin(abs.(zs .- zₚ))
+    kₚ = velocity_conversion[i_z] * qₚ
+
+    Γ = log(kₚ / kₛ)
+    Aₛ = fid_params.Aₛ * exp(log(compressed_params[1] / fid_params.Δ2star) - Γ * δ_compressed_params[2] + 1 / 2 * Γ^2 * δ_compressed_params[3])
+    nₛ = fid_params.nₛ + δ_compressed_params[2] - Γ * δ_compressed_params[3]
+    αₛ = fid_params.αₛ + δ_compressed_params[3]
+
+    return Aₛ, nₛ, αₛ
+end
+
+default_prior_compressed = (;
+    δΔ2star = Uniform(-0.2, 1.0),
+    δnstar = Uniform(-0.3, 0.3),
+    δαstar = Uniform(-0.5, 0.5),
+)
+
+@model function model_lin𝐏_compressed(T², velocity_conversion, zs, fiducial_params)
+    δΔ2star ~ default_prior_compressed.δΔ2star
+    δnstar ~ default_prior_compressed.δnstar
+    δαstar ~ default_prior_compressed.δαstar
+
+    Δ2star = fiducial_params.Δ2star + δΔ2star
+    nstar = fiducial_params.nstar + δnstar
+    αstar = fiducial_params.αstar + δαstar
+
+    primordial_params = compressed_to_primordial([Δ2star, nstar, αstar], [δΔ2star, δnstar, δαstar], fiducial_params, zs, velocity_conversion)
+    Aₛ := primordial_params[1]
+    nₛ := primordial_params[2]
+    αₛ := primordial_params[3]
+
+    ks = logrange(minimum(T².x), maximum(T².x), 1000)
+    lin𝐏_mod = LogLogInterpolation(ks, lin𝐏_ΛαβCDM.(Ref(T²), ks, Aₛ, nₛ, αₛ); extrap = Extrap(:extend))
+
+    return lin𝐏_mod
+end
+
 
 # %% Defaults
 
@@ -181,71 +341,23 @@ function set_plot_defaults()
     )
 end
 
+scenario_labels = (;
+    conservative = "Conservative",
+    moderate = "Moderate",
+    aggressive = "Aggressive",
+    planck = "Planck",
+    forecast = "Forecast",
+)
+
 scenario_attrs = (;
     conservative = (; color = Makie.ColorSchemes.batlowS[1], linestyle = :solid),
     moderate = (; color = Makie.ColorSchemes.batlowS[7], linestyle = :dash),
     aggressive = (; color = Makie.ColorSchemes.batlowS[4], linestyle = :dot),
     planck = (; color = :red, linestyle = :solid),
+    forecast = (; color = Makie.ColorSchemes.batlowS[3], linestyle = :dot),
 )
 
 # %% Helpers
-# Log-space parameterization used for sampling/Fisher: the sampled parameters
-# are log_* with * := exp(log_*) (see LyαTopEFT.prior_nuissance). This covers
-# the amplitudes f_*, damping scales k_* and ratios r_* (arXiv:2601.21432).
-const LOG_KEYS = (
-    :f_SiIII, :f_SiII, :f_SiII_SiII,
-    :k_SiIII, :k_SiII, :k_SiII_SiII,
-    :r_SiIIa, :r_SiII_SiIII,
-    :f_HCD_LLS, :f_HCD_subDLA, :f_HCD_smallDLA, :f_HCD_largeDLA,
-)
-function to_log_params(nt)
-    ks = Tuple(k in LOG_KEYS ? Symbol("log_", k) : k for k in keys(nt))
-    vs = Tuple(k in LOG_KEYS ? log(v) : v for (k, v) in pairs(nt))
-    return NamedTuple{ks}(vs)
-end
-
-"""
-    fisher_computation(model, params, suffix)
-
-Computes the Fisher information matrix, covariance, and correlation for the given model and parameters.
-"""
-function fisher_computation(model, params, suffix)
-    function f_loglik(θ)
-        return loglikelihood(model, NamedTuple(θ))
-    end
-    params_flat = ComponentVector(params)
-
-    # Fisher matrix computation
-    F_raw = -ForwardDiff.hessian(f_loglik, params_flat)
-    F_reg = nearest_pd(F_raw; δ = 1.0e-6, logging = true)
-    FIM = ComponentMatrix(F_reg, ComponentArrays.getaxes(params_flat)[1], ComponentArrays.getaxes(params_flat)[1])
-
-    # Invert to get the covariance and correlation
-    C = ComponentMatrix(inv(FIM), ComponentArrays.getaxes(params_flat)[1], ComponentArrays.getaxes(params_flat)[1])
-    σ = ComponentVector(sqrt.(diag(C)), ComponentArrays.getaxes(params_flat)[1])
-    corr = ComponentMatrix(C ./ σ ./ σ', ComponentArrays.getaxes(params_flat)[1], ComponentArrays.getaxes(params_flat)[1])
-
-    # Save results
-    jldsave(joinpath(resultdir, "FIM-$suffix.jld2"); FIM, C, σ, corr)
-
-    return FIM, C, σ, corr
-end
-
-"""
-The nearest positive definite matrix in the Frobenius norm, see [Nick Highams Blog](https://nhigham.com/2021/01/26/what-is-the-nearest-positive-semidefinite-matrix/)
-"""
-function nearest_pd(C::AbstractMatrix; δ = 0.0, logging = false)
-    # Eigendecompose, clamp negative eigenvalues to δ
-    λ, V = eigen(Symmetric(C))
-    λ_clamped = max.(λ, δ)
-    if logging
-        clamped_count = count(λ .< δ)
-        if clamped_count > 0
-            @info "FIM Eigenvalues Clamped" count = clamped_count min_λ = minimum(λ) threshold = δ
-        end
-    end
-    return Symmetric(V * Diagonal(λ_clamped) * V')
-end
 
 """
     sample_from_fisher(θs, Fs; F_prior=nothing, vars=())
@@ -253,7 +365,7 @@ end
 Sample from a Fisher matrix using a multivariate normal distribution.
 Includes optional prior and variable selection.
 """
-function sample_from_fisher(θs, Fs, n_samples = 100_000; F_prior = nothing, vars = ())
+function sample_from_fisher(θs, Fs, n_samples = 100_000; F_prior = nothing, vars = (), bounds = (;))
     if F_prior !== nothing
         Fs += F_prior
     end
@@ -261,7 +373,15 @@ function sample_from_fisher(θs, Fs, n_samples = 100_000; F_prior = nothing, var
     Cs = ComponentArray(inv(Fs), ComponentArrays.getaxes(Fs))[vars, vars]
     dist = MvNormal(Vector(θs[vars]), Symmetric(Cs))
     samples = rand(dist, n_samples)'
-    return DataFrame(samples, ComponentArrays.labels(θs[vars]))
+    df = DataFrame(samples, ComponentArrays.labels(θs[vars]))
+
+    # Enforce bounds if provided
+    if bounds !== nothing
+        for (var, (lower, upper)) in pairs(bounds)
+            df = filter(row -> row[var] >= lower && row[var] <= upper, df)
+        end
+    end
+    return df
 end
 
 """
@@ -326,7 +446,7 @@ function sample_from_planck(θ, run_run = false)
     end
     names = split(strip(replace(header, "#" => "")))
     planck_cov = ComponentMatrix(
-        readdlm(planck_covfile; comments = true),
+        readdlm(planck_covfile, Float64; comments = true)::Matrix{Float64},
         ComponentArrays.Axis(Symbol.(names)),
         ComponentArrays.Axis(Symbol.(names))
     )
@@ -341,48 +461,13 @@ function sample_from_planck(θ, run_run = false)
     )
     planck_bf = ComponentVector(planck_lik[!, :bestfit], ComponentArrays.Axis(Symbol.(planck_lik[!, :parameter])))
 
-    df_planck = if run_run
-        sample_from_cov(planck_bf, planck_cov; vars = (:logA, :ns, :nrun, :nrunrun))
-    else
-        sample_from_cov(planck_bf, planck_cov; vars = (:logA, :ns, :nrun))
-    end
-    # Convert logA to Aₛ1e9
-    df_planck[!, :Aₛ1e9] = exp.(df_planck[!, :logA]) * 1.0e-1
-    # Rename columns
-    df_planck[!, :nₛ] = df_planck[!, :ns]
-    df_planck[!, :αₛ] = df_planck[!, :nrun]
-    if run_run
-        df_planck[!, :βₛ] = df_planck[!, :nrunrun]
-    end
-
-    cl_planck = CLASS.get_classy().Class()
-    cl_planck.set(
-        merge(
-            CLASS.get_default_CLASS_settings(1.0e4, [0.0]), Dict(
-                "omega_cdm" => planck_bf[:omegach2],
-                "omega_b" => planck_bf[:omegabh2],
-                "H0" => planck_bf["H0*"],
-                "ln_A_s_1e10" => planck_bf[:logA],
-                "n_s" => planck_bf[:ns],
-                "alpha_s" => planck_bf[:nrun],
-            )
-        )
-    )
-    cl_planck.compute()
-
-    velocity_conversion_planck = CLASS.get_velocity_conversion(zs, cl = cl_planck)
-    D₊s_planck = CLASS.growth_CLASS(zs, cl = cl_planck)
-    transfer_square_planck = CLASS.get_matter_transfer_square(collect(kslin), planck_bf["A*"], planck_bf[:ns]; cl = cl_planck)
-
-    # Compute the mean sample
+    # Shift the sample
     planck_bf[:logA] = log(θ[:Aₛ1e9] * 1.0e1)
     planck_bf[:ns] = θ[:nₛ]
     planck_bf[:nrun] = θ[:αₛ]
     if run_run
         planck_bf[:nrunrun] = θ[:βₛ]
     end
-    pslin_bf = LyαTopEFT.pslin_ΛαβCDM(transfer_square_planck, collect(kslin), θ[:Aₛ1e9] * 1.0e-9, θ[:nₛ], θ[:αₛ], run_run ? θ[:βₛ] : zero(Float64))
-    comp_bf = LyαTopEFT.extract_compressed_parameters(pslin_bf, zs, D₊s_planck, velocity_conversion_planck)
 
     samples = if run_run
         sample_from_cov(planck_bf, planck_cov; vars = (:logA, :ns, :nrun, :nrunrun))
@@ -390,28 +475,55 @@ function sample_from_planck(θ, run_run = false)
         sample_from_cov(planck_bf, planck_cov; vars = (:logA, :ns, :nrun))
     end
     df = DataFrame(
-        :Δ2star => Float64[], :nstar => Float64[], :αstar => Float64[],
-        :δΔ2star => Float64[], :δnstar => Float64[], :δαstar => Float64[],
-        :Aₛ1e9 => Float64[], :nₛ => Float64[], :αₛ => Float64[], :βₛ => Float64[],
+        :Aₛ1e9 => Float64[], :nₛ => Float64[], :αₛ => Float64[], :βₛ => Float64[], :logproposal => Float64[]
     )
+
+    dist_primordial = if run_run
+        MvNormal(planck_bf[(:logA, :ns, :nrun, :nrunrun)], planck_cov[(:logA, :ns, :nrun, :nrunrun), (:logA, :ns, :nrun, :nrunrun)])
+    else
+        MvNormal(planck_bf[(:logA, :ns, :nrun)], planck_cov[(:logA, :ns, :nrun), (:logA, :ns, :nrun)])
+    end
     for sample in eachrow(samples)
         _Aₛ1e9 = exp(sample.logA) * 1.0e-1
         _nₛ = sample.ns
         _αₛ = sample.nrun
         _βₛ = run_run ? sample.nrunrun : zero(Float64)
-        _pslin = LyαTopEFT.pslin_ΛαβCDM(transfer_square_planck, collect(kslin), _Aₛ1e9, _nₛ, _αₛ, _βₛ)
 
-        fid_compressed = LyαTopEFT.extract_compressed_parameters(_pslin, zs, D₊s_planck, velocity_conversion_planck)
-        push!(
-            df, [
-                fid_compressed[1], fid_compressed[2], fid_compressed[3],
-                fid_compressed[1] - comp_bf[1], fid_compressed[2] - comp_bf[2], fid_compressed[3] - comp_bf[3],
-                _Aₛ1e9, _nₛ, _αₛ, _βₛ,
-            ]
-        )
+        logP = if run_run
+            loglikelihood(dist_primordial, [sample.logA, sample.ns, sample.nrun, sample.nrunrun])
+        else
+            loglikelihood(dist_primordial, [sample.logA, sample.ns, sample.nrun])
+        end
+        push!(df, [_Aₛ1e9, _nₛ, _αₛ, _βₛ, logP])
     end
 
     return df
+end
+
+function compressed_parameters_for_planck(samples, velocity_conversion, D₊s, zs, transfer_square, fid_compressed, compressed_covariance = get_DESI_compressed_covariance())
+    vars = [:Aₛ1e9, :nₛ, :αₛ, :βₛ]
+    dist = MvNormal([fid_compressed[1], fid_compressed[2]], compressed_covariance)
+    return DataFrames.select(
+        samples, :, vars => ByRow(
+            (Aₛ1e9, nₛ, αₛ, βₛ) -> let
+                _pslin = (model_lin𝐏_ΛαβCDM(transfer_square) | (; Aₛ1e9 = Aₛ1e9 * 1.0e-9, nₛ, αₛ, βₛ))()
+                _compressed_params = extract_compressed_parameters(_pslin, zs, D₊s, velocity_conversion)
+                _δ = _compressed_params .- fid_compressed
+                loglikelihood(dist, [_compressed_params[1], _compressed_params[2]]), _δ[1], _δ[2]
+            end
+        ) => [:loglikelihood, :δΔ2star, :δnstar]
+    )
+end
+
+
+function importance_resampling(samples; n = nrow(samples))
+    maxlogw = maximum(samples[!, :loglikelihood])
+    weights = exp.(samples[!, :loglikelihood] .- maxlogw)
+    w = ProbabilityWeights(weights)
+    # Resample
+    samples_arr = [collect(values(samples[i, :])) for i in 1:nrow(samples)]
+    new_samples = sample(samples_arr, w, n)
+    return DataFrame(permutedims(reduce(hcat, new_samples)), names(samples))
 end
 
 """
@@ -426,67 +538,51 @@ function sim_based_prior(sim_fit; fraction = 0.2, σ_floor = 0.01)
 end
 
 function prior_to_fisher!(F::ComponentMatrix, prior::NamedTuple)
-    for out in keys(first(ComponentArrays.getaxes(F)))
-        if F[out, out] isa Number
-            continue
-        end
-        for inn in keys(first(ComponentArrays.getaxes(F[out, out])))
-            if prior[out][inn] isa Normal
-                view(F, out, out)[inn, inn] = 1 / var(prior[out][inn])
-            end
+    for k in keys(first(ComponentArrays.getaxes(F)))
+        if k in keys(prior)
+            F[k, k] = 1 / var(prior[k])
         end
     end
     return F
 end
 
 function prior_from_scenario(scenario::Symbol, fit)
-    default = LyαTopEFT.default_prior()
+    default = default_prior()
     prior = if scenario == :conservative
         (;
-            bias = (;),
-            nuissance = (;
-                log_f_HCD_LLS = Normal(fit[:nuissance][:log_f_HCD_LLS], abs(support(default[:nuissance][:log_f_HCD_LLS]).ub - fit[:nuissance][:log_f_HCD_LLS])),
-                log_f_HCD_subDLA = Normal(fit[:nuissance][:log_f_HCD_subDLA], abs(support(default[:nuissance][:log_f_HCD_subDLA]).ub - fit[:nuissance][:log_f_HCD_subDLA])),
-                log_f_HCD_smallDLA = Normal(fit[:nuissance][:log_f_HCD_smallDLA], abs(support(default[:nuissance][:log_f_HCD_smallDLA]).ub - fit[:nuissance][:log_f_HCD_smallDLA])),
-                log_f_HCD_largeDLA = Normal(fit[:nuissance][:log_f_HCD_largeDLA], abs(support(default[:nuissance][:log_f_HCD_largeDLA]).ub - fit[:nuissance][:log_f_HCD_largeDLA])),
-            ),
+            log_f_HCD_LLS = Normal(fit[:log_f_HCD_LLS], abs(support(default[:log_f_HCD_LLS]).ub - fit[:log_f_HCD_LLS])),
+            log_f_HCD_subDLA = Normal(fit[:log_f_HCD_subDLA], abs(support(default[:log_f_HCD_subDLA]).ub - fit[:log_f_HCD_subDLA])),
+            log_f_HCD_smallDLA = Normal(fit[:log_f_HCD_smallDLA], abs(support(default[:log_f_HCD_smallDLA]).ub - fit[:log_f_HCD_smallDLA])),
+            log_f_HCD_largeDLA = Normal(fit[:log_f_HCD_largeDLA], abs(support(default[:log_f_HCD_largeDLA]).ub - fit[:log_f_HCD_largeDLA])),
         )
     elseif scenario == :moderate
         (;
-            bias = (;
-                α_β = Normal(fit[:bias][:α_β], 0.25 * abs(fit[:bias][:α_β])),
-                γ_β = Normal(fit[:bias][:γ_β], 0.25 * abs(fit[:bias][:γ_β])),
-                α_F = Normal(fit[:bias][:α_F], 0.25 * abs(fit[:bias][:α_F])),
-                γ_F = Normal(fit[:bias][:γ_F], 0.25 * abs(fit[:bias][:γ_F])),
-                α_ct = Normal(fit[:bias][:α_ct], 0.25 * abs(fit[:bias][:α_ct])),
-                γ_ct = Normal(fit[:bias][:γ_ct], 0.25 * abs(fit[:bias][:γ_ct])),
-            ),
-            nuissance = (;
-                log_f_HCD_LLS = Normal(fit[:nuissance][:log_f_HCD_LLS], abs(support(default[:nuissance][:log_f_HCD_LLS]).ub - fit[:nuissance][:log_f_HCD_LLS])),
-                log_f_HCD_subDLA = Normal(fit[:nuissance][:log_f_HCD_subDLA], abs(support(default[:nuissance][:log_f_HCD_subDLA]).ub - fit[:nuissance][:log_f_HCD_subDLA])),
-                log_f_HCD_smallDLA = Normal(fit[:nuissance][:log_f_HCD_smallDLA], abs(support(default[:nuissance][:log_f_HCD_smallDLA]).ub - fit[:nuissance][:log_f_HCD_smallDLA])),
-                log_f_HCD_largeDLA = Normal(fit[:nuissance][:log_f_HCD_largeDLA], abs(support(default[:nuissance][:log_f_HCD_largeDLA]).ub - fit[:nuissance][:log_f_HCD_largeDLA])),
-            ),
+            α_β = Normal(fit[:α_β], 0.25 * abs(fit[:α_β])),
+            γ_β = Normal(fit[:γ_β], 0.25 * abs(fit[:γ_β])),
+            α_F = Normal(fit[:α_F], 0.25 * abs(fit[:α_F])),
+            γ_F = Normal(fit[:γ_F], 0.25 * abs(fit[:γ_F])),
+            α_ct = Normal(fit[:α_ct], 0.25 * abs(fit[:α_ct])),
+            γ_ct = Normal(fit[:γ_ct], 0.25 * abs(fit[:γ_ct])),
+            log_f_HCD_LLS = Normal(fit[:log_f_HCD_LLS], abs(support(default[:log_f_HCD_LLS]).ub - fit[:log_f_HCD_LLS])),
+            log_f_HCD_subDLA = Normal(fit[:log_f_HCD_subDLA], abs(support(default[:log_f_HCD_subDLA]).ub - fit[:log_f_HCD_subDLA])),
+            log_f_HCD_smallDLA = Normal(fit[:log_f_HCD_smallDLA], abs(support(default[:log_f_HCD_smallDLA]).ub - fit[:log_f_HCD_smallDLA])),
+            log_f_HCD_largeDLA = Normal(fit[:log_f_HCD_largeDLA], abs(support(default[:log_f_HCD_largeDLA]).ub - fit[:log_f_HCD_largeDLA])),
         )
     elseif scenario == :aggressive
         (;
-            bias = (;
-                α_β = Normal(fit[:bias][:α_β], 0.25 * abs(fit[:bias][:α_β])),
-                γ_β = Normal(fit[:bias][:γ_β], 0.25 * abs(fit[:bias][:γ_β])),
-                α_F = Normal(fit[:bias][:α_F], 0.25 * abs(fit[:bias][:α_F])),
-                γ_F = Normal(fit[:bias][:γ_F], 0.25 * abs(fit[:bias][:γ_F])),
-                α_ct = Normal(fit[:bias][:α_ct], 0.25 * abs(fit[:bias][:α_ct])),
-                γ_ct = Normal(fit[:bias][:γ_ct], 0.25 * abs(fit[:bias][:γ_ct])),
-            ),
-            nuissance = (;
-                log_f_HCD_LLS = Normal(fit[:nuissance][:log_f_HCD_LLS], 0.35),
-                log_f_HCD_subDLA = Normal(fit[:nuissance][:log_f_HCD_subDLA], 1.3),
-                log_f_HCD_smallDLA = Normal(fit[:nuissance][:log_f_HCD_smallDLA], 0.2),
-                log_f_HCD_largeDLA = Normal(fit[:nuissance][:log_f_HCD_largeDLA], 0.9),
-            ),
+            α_β = Normal(fit[:α_β], 0.25 * abs(fit[:α_β])),
+            γ_β = Normal(fit[:γ_β], 0.25 * abs(fit[:γ_β])),
+            α_F = Normal(fit[:α_F], 0.25 * abs(fit[:α_F])),
+            γ_F = Normal(fit[:γ_F], 0.25 * abs(fit[:γ_F])),
+            α_ct = Normal(fit[:α_ct], 0.25 * abs(fit[:α_ct])),
+            γ_ct = Normal(fit[:γ_ct], 0.25 * abs(fit[:γ_ct])),
+            log_f_HCD_LLS = Normal(fit[:log_f_HCD_LLS], 0.35),
+            log_f_HCD_subDLA = Normal(fit[:log_f_HCD_subDLA], 1.3),
+            log_f_HCD_smallDLA = Normal(fit[:log_f_HCD_smallDLA], 0.2),
+            log_f_HCD_largeDLA = Normal(fit[:log_f_HCD_largeDLA], 0.9),
         )
     end
-    return merge_recursive(default, prior)
+    return merge(default, prior)
 end
 
 """
@@ -494,22 +590,11 @@ end
 
 Save a diagnostic summary of the best fit mode to a file.
 """
-function save_mode_diagnostic(filename, mode_result, ps1d, data; description = "Best fit summary", include_nuissance = false, F_bar = nothing)
-    nuissance_params = include_nuissance ?
-        LyαTopEFT.NuissanceParameters(NamedTuple(mode_result.params[@varname(nuissance)])) :
-        LyαTopEFT.NuissanceParameters{Float64}()
-
-    opt_args = isnothing(F_bar) ? () : (F_bar = F_bar,)
-
-    ps1d_bf = LyαTopEFT.ps1d_eft(
-        Float64, data.qs, data.zs, ps1d;
-        bias_params = LyαTopEFT.BiasParameters(NamedTuple(mode_result.params[@varname(bias)])),
-        nuissance_params = nuissance_params,
-        opt_args...
-    )
-
-    χ² = sum(vecflattened(ps1d_bf .- data.P) .^ 2 ./ vecflattened(data.σ) .^ 2)
-    dof = sum(length.(data.P)) - length(mode_result.params)
+function save_mode_diagnostic(filename, model, mode_result, data; description = "Best fit summary")
+    m_bf = (model | mode_result.params)()
+    r = vecflattened(flux𝐏(data, m_bf) .- data.flux𝐏)
+    χ² = dot(r, data.Σ \ r)
+    dof = sum(length.(data.flux𝐏)) - length(rand(model))
 
     reduced_χ² = χ² / dof
     p_value = ccdf(Chisq(dof), χ²)
@@ -530,6 +615,137 @@ function save_mode_diagnostic(filename, mode_result, ps1d, data; description = "
     return
 end
 
+
+function plot_corr_and_pca(basepath, F::AbstractMatrix; threshold = 0.4)
+    C = ComponentMatrix(inv(F), ComponentArrays.getaxes(F))
+    σ = ComponentVector(sqrt.(diag(C)), ComponentArrays.getaxes(F)[1])
+    𝒞 = ComponentMatrix(C ./ (σ * σ'), ComponentArrays.getaxes(F))
+    λ, V = eigen(Matrix(F))
+
+    param_names = [latex.(keys(ComponentArrays.getaxes(F)[1]))...]
+    n_params = length(param_names)
+    # Correlation matrix plot
+    let
+        f = Figure(size = (440, 350), fontsize = 11)
+
+        ax = Makie.Axis(
+            f[1, 1];
+            aspect = DataAspect(),
+            xticks = (1:n_params, param_names),
+            xticklabelrotation = 45,
+            yticks = (1:n_params, reverse(param_names)),
+            yticklabelsize = 9,
+            xticklabelsize = 9,
+        )
+
+        # Only show the lower triangle of the correlation matrix
+        mask = [i >= j for i in 1:n_params, j in 1:n_params]
+        𝒞_masked = Matrix(𝒞) .* mask
+        𝒞_masked[.!mask] .= NaN
+        # Plot the heatmap
+        hm = heatmap!(ax, reverse(𝒞_masked, dims = 1)', colormap = :vik, colorrange = (-1, 1), nan_color = :white)
+        # Add the correlation values to the heatmap
+        for i in 1:n_params
+            for j in 1:i
+                i_rev = n_params - i + 1
+                if abs(𝒞_masked[i, j]) >= threshold
+                    text!(
+                        ax, j, i_rev,
+                        text = string(round(𝒞_masked[i, j], digits = 2)),
+                        align = (:center, :center),
+                        fontsize = 6,
+                        color = :white,
+                    )
+                end
+            end
+        end
+        Colorbar(f[1, 2], hm, label = "Correlation")
+        save(basepath * "-corr.pdf", f)
+    end
+
+    # PCA plot
+    let
+        f = Figure(size = (500, 450), fontsize = 9)
+        # Eigenvector heatmap
+        pc_labels = ["PC$i\nλ=$(round(λ[i], sigdigits = 2))" for i in eachindex(λ)]
+        ax = Makie.Axis(
+            f[2, 2],
+            # aspect = DataAspect(),
+            xticks = (1:n_params, param_names),
+            xticklabelrotation = π / 4,
+            xticklabelsize = 9,
+            yticklabelsvisible = false,
+            yticksvisible = false,
+            leftspinevisible = false,
+        )
+        hm = heatmap!(ax, V, colormap = :vik, colorrange = (-1, 1))
+        for i in eachindex(λ), j in eachindex(λ)
+            if abs(V[j, i]) >= threshold
+                text!(
+                    ax, j, i,
+                    text = string(round(V[j, i], digits = 2)),
+                    align = (:center, :center),
+                    fontsize = 6,
+                    color = :white,
+                )
+            end
+        end
+
+        colbar = Colorbar(f[1, 2], hm, label = "Component weight", vertical = false)
+
+        strip = Makie.Axis(f[2, 1]; width = 30, rightspinevisible = false)
+
+        cmap = cgrad(:acton, rev = true)
+
+        h = heatmap!(
+            strip, 0:1, 0.5:1:(n_params + 0.5), reshape(λ, 1, n_params);
+            colormap = cmap, colorscale = log10, lowclip = first(cmap), highclip = last(cmap)
+        )
+        crange = extrema(λ)
+        t = (log10.(λ) .- log10(crange[1])) ./ (log10(crange[2]) - log10(crange[1]))
+        textcolors = [Lab(RGB(cmap[clamp(ti, 0, 1)])).l > 60 ? :black : :white for ti in t]
+        text!(
+            strip, fill(0.5, n_params), 1:n_params;
+            text = pc_labels, align = (:center, :center), fontsize = 6, color = textcolors,
+        )
+        vlines!(strip, 1.0; color = :white, linewidth = 1)
+        hlines!(strip, 1.5:1:(n_params - 0.5); color = :white, linewidth = 0.5)
+        hlines!(ax, 1.5:1:(n_params - 0.5); color = :white, linewidth = 0.5)
+        linkyaxes!(ax, strip)
+        hidedecorations!(strip)
+        hideydecorations!(ax)
+        Colorbar(f[2, 3], h; label = L"Fisher matrix eigenvalue $\lambda$\\ (least → most constrained)", ticks = LogTicks(range(floor.(log10.(extrema(λ)))...)))
+
+        colgap!(f.layout, 1, 0)
+        colsize!(f.layout, 2, Aspect(2, 1.0))
+        resize_to_layout!(f)
+
+        save(basepath * "-pca.pdf", f)
+    end
+    return nothing
+end
+
+# Δχ² threshold at confidence level `cl`, one parameter of interest
+#   sides = 1: one-sided limit at confidence `cl`  (cl > 0.5)
+#   sides = 2: two-sided interval with coverage `cl`
+function χ²threshold(cl; sides = 1)
+    sides in (1, 2) || throw(ArgumentError("sides must be 1 or 2"))
+    return quantile(Chisq(1), sides == 1 ? 2cl - 1 : cl)
+end
+
+# %% Cosmological / linear power spectrum parameters latex conversion
+LoopsInTheForest.latex(::Val{:α}) = L"\alpha"
+LoopsInTheForest.latex(::Val{:β}) = L"\beta"
+LoopsInTheForest.latex(::Val{:γ}) = L"\gamma"
+LoopsInTheForest.latex(::Val{:δ}) = L"\delta"
+LoopsInTheForest.latex(::Val{:Aₛ1e9}) = L"A_{\mathrm{s}} \cdot 10^9"
+LoopsInTheForest.latex(::Val{:nₛ}) = L"n_{\mathrm{s}}"
+LoopsInTheForest.latex(::Val{:αₛ}) = L"\alpha_{\mathrm{s}}"
+LoopsInTheForest.latex(::Val{:βₛ}) = L"\beta_{\mathrm{s}}"
+LoopsInTheForest.latex(::Val{:δΔ2star}) = L"\Delta\left(\Delta^2_{\star}\right)"
+LoopsInTheForest.latex(::Val{:δnstar}) = L"\Delta n_{\star}"
+LoopsInTheForest.latex(::Val{:δαstar}) = L"\Delta \alpha_{\star}"
+
 # %% Running
 set_plot_defaults()
 resultdir, datadir = get_paths(joinpath(@__DIR__, ".."))
@@ -547,39 +763,34 @@ zs = [2.6, 2.8, 3.0, 3.2, 3.4, 3.6]
 # DM models
 βs = [1.2, 2 * 1.2, 4 * 1.2]
 γs = [-6, -5 / 1.2, -2]
-# Taken from DESI observations
-F_bar_desi = DataFrame(
-    z = [2.2, 2.4, 2.6, 2.8, 3.0, 3.2, 3.4, 3.6, 3.8, 4.0, 4.2],
-    F_bar = [0.8147, 0.7905, 0.7639, 0.7306, 0.6851, 0.6347, 0.5804, 0.5317, 0.4812, 0.4297, 0.3775]
-)
-F_bar = F_bar_desi[in.(F_bar_desi.z, Ref(zs)), :F_bar]
+scenarios = (; conservative = :conservative, moderate = :moderate, aggressive = :aggressive)
 
 # Cut in velocity space
 q_min = 1.0e-3
 q_max = 2.8e-2
 
-# Use Gaussian approximation to DESI covariance
-gaussian_analysis = false
-@info "Gaussian approximation: $(gaussian_analysis)"
-
-@info "Calculating linear PS..."
-cl = CLASS.get_classy().Class()
-cl.set(
-    merge(
-        CLASS.get_default_CLASS_settings(1.0e4, [0.0]), Dict(
-            "omega_cdm" => ωCDM,
-            "omega_b" => ωb,
-            "h" => h,
-            "A_s" => Aₛ,
-            "n_s" => nₛ,
+pslin, kslin, D₊s, velocity_conversion, cl = if !(@isdefined pslin)
+    @info "Calculating linear power spectrum..."
+    _cl = CLASS.get_classy().Class()
+    _cl.set(
+        merge(
+            CLASS.get_default_CLASS_settings(1.0e4, [0.0]), Dict(
+                "omega_cdm" => ωCDM,
+                "omega_b" => ωb,
+                "h" => h,
+                "A_s" => Aₛ,
+                "n_s" => nₛ,
+            )
         )
     )
-)
-cl.compute()
+    _cl.compute()
+    _velocity_conversion = CLASS.get_velocity_conversion(zs, cl = _cl)
+    _D₊s = CLASS.growth_CLASS(zs, cl = _cl)
+    _kslin = collect(logrange(1.0e-3, 1.0e4; length = 1000))
+    _pslin = CLASS.ps_CLASS(_kslin; cl = _cl)
 
-velocity_conversion = CLASS.get_velocity_conversion(zs, cl = cl)
-D₊s = CLASS.growth_CLASS(zs, cl = cl)
-kslin = collect(logrange(1.0e-3, 1.0e4; length = 1000))
-pslin = CLASS.ps_CLASS(kslin; cl = cl)
-@info "Linear PS calculated"
-@info "Setup complete"
+    _pslin, _kslin, _D₊s, _velocity_conversion, _cl
+else
+    @info "Skipping linear power spectrum calculation, since its already defined..."
+    pslin, kslin, D₊s, velocity_conversion, cl
+end

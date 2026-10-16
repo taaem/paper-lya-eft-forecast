@@ -1,12 +1,11 @@
 module CLASS
-using DataInterpolations
 using Statistics
 using Unitful
 import PhysicalConstants.CODATA2022: c_0
 using PythonCall
-using HDF5
 
-using ..CosmoCore: LogSpline
+using LoopsInTheForest: LogLogInterpolation
+using FastInterpolations
 
 const _classy_ref = Ref{Any}(nothing)
 
@@ -67,32 +66,12 @@ function ps_CLASS(ks::Vector{T}; z::T = 0.0, cl, kwargs...) where {T <: Abstract
     end
 
     # Spline the result in log-log-space for evenly spaced grid
-    psitp = LogSpline(
-        ps_grid, ks; extrapolation = ExtrapolationType.Extension
+    psitp = LogLogInterpolation(
+        ks, ps_grid; extrap = Extrap(:extend)
     )
 
     # Return the interpolated linear power spectrum
     return psitp
-end
-
-function load_or_generate_ps(path; cl, filename = "pslin.h5", kslin = collect(logrange(1.0e-3, 1.0e4; length = 1000)))
-    filepath = joinpath(path, filename)
-    return if !isfile(filepath)
-        @info "Generating new linear power spectrum"
-        ps = ps_CLASS(kslin; cl = cl)
-        # Save as file
-        HDF5.h5open(filepath, "w") do f
-            write(f, ps)
-        end
-        @info "Saved to $filepath"
-        ps
-    else
-        # Read as LogSpline from file
-        @info "Loading linear power spectrum from $filepath"
-        HDF5.h5open(filepath, "r") do f
-            read(f, LogSpline)
-        end
-    end
 end
 
 """Get a list of Hubble constants at given redshifts from CLASS.
@@ -170,9 +149,9 @@ function get_matter_transfer_square(ks, Aₛ, nₛ, αₛ = 0.0, βₛ = 0.0; cl
     ps_analytic = Aₛ .* (ks ./ k_pivot) .^ (nₛ .- 1 .+ 0.5 .* αₛ * log.(ks ./ k_pivot) .+ 1 ./ 6 .* βₛ * log.(ks ./ k_pivot) .^ 2) .* 2 .* π .^ 2 ./ ks .^ 3
 
     # get transfer function square
-    transfer_square = exp.(ps_grid._itp.u) ./ ps_analytic
+    transfer_square = ps_grid.y ./ ps_analytic
 
-    return LogSpline(transfer_square, ks; extrapolation = ExtrapolationType.Extension)
+    return LogLogInterpolation(ks, transfer_square; extrap = Extrap(:extend))
 end
 
 end

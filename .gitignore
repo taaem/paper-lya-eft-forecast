@@ -7,3 +7,4 @@ external/planck-chains/*
 !external/planck-chains/README.md
 # Don't include automatically generated conda env of PythonCall.jl
 .CondaPkg
+old/
