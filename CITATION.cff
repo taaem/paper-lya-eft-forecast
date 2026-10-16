@@ -10,7 +10,12 @@ repository-code: "https://codeberg.org/taaem/paper-lya-eft-forecast"
 license:
   - MIT
   - CC-BY-4.0
-# TODO: add an `identifiers`
+# TODO: add a single `identifiers` entry (Zenodo DOI) once this repository is archived
+# alongside the paper release. This repo is a one-time, frozen snapshot (no further
+# releases expected after submission), so only one DOI is needed here.
+#
+# Note: LoopsInTheForest.jl is developed and cited separately (see its own CITATION.cff)
+# since it may continue to evolve independently of this paper.
 preferred-citation:
   type: article
   title: "TODO: companion paper title"
