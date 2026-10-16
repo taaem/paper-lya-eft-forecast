@@ -11,6 +11,7 @@ This directory contains the entry-point scripts for the analysis pipeline. `00-s
 5. `04-analysis-running.jl`
 6. `05-figures-dm-models.jl`
 7. `06-figures-running.jl`
+8. `07-dm-compressed-constraints.jl`
 
 ## Script Summary
 
@@ -19,9 +20,10 @@ This directory contains the entry-point scripts for the analysis pipeline. `00-s
 Shared setup used by the analysis scripts.
 
 Main responsibilities:
-- loads packages and local modules from `src/`
+- loads packages, the `LoopsInTheForest` package, and the local `modules/CLASS.jl` wrapper
+- defines the fiducial cosmology, redshift range, and dark-matter/scenario grids used across scripts
 - defines `load_data` for `:DESI`, `:SHERWOOD`, and `:MOCK`
-- defines `get_paths`, `set_plot_defaults`, and Fisher-matrix helper routines
+- defines `get_paths`, `set_plot_defaults`, and Fisher-matrix helper routines (including Planck-comparison helpers such as `sample_from_planck`)
 
 ### `01-sherwood.jl`
 
@@ -30,18 +32,20 @@ Fits the EFT model to Sherwood simulation measurements to validate the baseline 
 Primary outputs:
 - `results/01-sherwood-best-fit.txt`
 - `results/01-sherwood-ps1d.pdf`
-- `results/pslin_sherwood.h5`
 
 ### `02-generate-mocks-baseline.jl`
 
-Builds the baseline mock dataset from DESI-like inputs, interpolates nuisance parameters, and computes the baseline Fisher matrix for bias and contamination parameters.
+Builds the baseline mock dataset from DESI-like inputs, computes illustrative EFT-only and full-model fits, and computes the baseline Fisher matrix for bias and contamination parameters.
 
 Primary outputs:
 - `data/MOCK/mock_lcdm.jld2`
+- `results/02-eft-only-best-fit.txt`
+- `results/02-full-best-fit.txt`
 - `results/02-mock-ps1d.pdf`
+- `results/02-mock-ps1d-fr.pdf`
 - `results/02-contaminations.pdf`
-- `results/02-corr-mock-test.pdf`
-- `results/FIM-mock.jld2`
+- `results/02-mock-corr.pdf`
+- `results/02-mock-pca.pdf`
 
 ### `03-analysis-dm-models.jl`
 
@@ -52,31 +56,43 @@ Primary outputs:
 
 ### `04-analysis-running.jl`
 
-Computes Fisher forecasts for primordial parameters in both the standard and compressed parameter bases, and derives the Planck comparison samples used by the running-analysis figures.
+Computes Fisher forecasts for primordial parameters in both the standard and compressed parameter bases.
 
 Primary outputs:
-- `results/FIM-Asns.jld2`
-- `results/FIM-Asnsαs.jld2`
-- `results/FIM-Δ2starnstar.jld2`
-- `results/FIM-Δ2starnstarαstar.jld2`
-- `results/04-planck-samples.jld2`
-
-External requirement:
-- Planck chain products must be available locally under `external/planck-chains/`
+- `results/04-fisher-run-run.jld2`
+- `results/04-fisher-run-run-forecast.jld2`
+- `results/04-fisher-compressed.jld2`
+- `results/04-fisher-compressed-fullrange.jld2`
 
 ### `05-figures-dm-models.jl`
 
-Generates the publication-style exclusion plot from `results/03-delta-profile.jld2`.
+Generates the publication-style exclusion plots from `results/03-delta-profile.jld2`.
 
 Primary outputs:
-- `results/03-delta-profile.pdf`
+- `results/05-delta-profile.pdf`
+- `results/05-delta-profile-compare-shapes.pdf`
+- `results/05-delta-profile-forecast.pdf`
+- `results/05-example-ps-suppression.pdf`
 
 ### `06-figures-running.jl`
 
-Builds the main running-analysis visualizations from the Fisher matrices and Planck samples.
+Builds the main running-analysis visualizations from the Fisher matrices computed in `04-analysis-running.jl`.
 
 Primary outputs:
-- `results/06-pairplot-combined.pdf`
-- `results/06-PCA-decomposition-Asns.pdf`
-- `results/06-corr-δΔ2starδnstarδαstar.pdf`
-- `results/06-PCA-decomposition-δΔ2starδnstarδαstar.pdf`
+- `results/06-pairplot-primordial-run-run.pdf`
+- `results/06-pairplot-primordial-run-run-forecast.pdf`
+- `results/06-pairplot-compressed.pdf`
+- `results/06-pairplot-compressed-fullrange.pdf`
+- `results/06-pairplot-compressed-fullrange-comparison.pdf`
+- `results/06-pairplot-primordial-compressed-comparison.pdf`
+- `results/06-example-ps-run-run.pdf`
+- `results/06-run-run-corr.pdf`, `results/06-run-run-pca.pdf`
+- `results/06-compressed-corr.pdf`, `results/06-compressed-pca.pdf`
+
+### `07-dm-compressed-constraints.jl`
+
+Repeats the dark-matter suppression scan from `03-analysis-dm-models.jl` using the compressed Fisher matrix from `04-analysis-running.jl` instead of the full likelihood, and compares the resulting exclusion limits against the EFT-based result and the DESI covariance.
+
+Primary outputs:
+- `results/07-delta-profile-compressed-comparison.pdf`
+- `results/07-delta-profile-desi-compressed.pdf`
