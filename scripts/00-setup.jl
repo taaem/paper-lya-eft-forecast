@@ -769,28 +769,37 @@ scenarios = (; conservative = :conservative, moderate = :moderate, aggressive = 
 q_min = 1.0e-3
 q_max = 2.8e-2
 
-pslin, kslin, D₊s, velocity_conversion, cl = if !(@isdefined pslin)
-    @info "Calculating linear power spectrum..."
-    _cl = CLASS.get_classy().Class()
-    _cl.set(
-        merge(
-            CLASS.get_default_CLASS_settings(1.0e4, [0.0]), Dict(
-                "omega_cdm" => ωCDM,
-                "omega_b" => ωb,
-                "h" => h,
-                "A_s" => Aₛ,
-                "n_s" => nₛ,
+if !@isdefined(_LINEAR_PS_CACHE)
+    const _LINEAR_PS_CACHE = Ref{Union{Nothing, NamedTuple}}(nothing)
+end
+
+function linear_power_spectrum!()
+    cached = _LINEAR_PS_CACHE[]
+    if cached === nothing
+        @info "Calculating linear power spectrum..."
+        cl = CLASS.get_classy().Class()
+        cl.set(
+            merge(
+                CLASS.get_default_CLASS_settings(1.0e4, [0.0]), Dict(
+                    "omega_cdm" => ωCDM,
+                    "omega_b" => ωb,
+                    "h" => h,
+                    "A_s" => Aₛ,
+                    "n_s" => nₛ,
+                )
             )
         )
-    )
-    _cl.compute()
-    _velocity_conversion = CLASS.get_velocity_conversion(zs, cl = _cl)
-    _D₊s = CLASS.growth_CLASS(zs, cl = _cl)
-    _kslin = collect(logrange(1.0e-3, 1.0e4; length = 1000))
-    _pslin = CLASS.ps_CLASS(_kslin; cl = _cl)
-
-    _pslin, _kslin, _D₊s, _velocity_conversion, _cl
-else
-    @info "Skipping linear power spectrum calculation, since its already defined..."
-    pslin, kslin, D₊s, velocity_conversion, cl
+        cl.compute()
+        velocity_conversion = CLASS.get_velocity_conversion(zs, cl = cl)
+        D₊s = CLASS.growth_CLASS(zs, cl = cl)
+        kslin = collect(logrange(1.0e-3, 1.0e4; length = 1000))
+        pslin = CLASS.ps_CLASS(kslin; cl = cl)
+        cached = (; pslin, kslin, D₊s, velocity_conversion, cl)
+        _LINEAR_PS_CACHE[] = cached
+    else
+        @info "Skipping linear power spectrum calculation, since it's already defined..."
+    end
+    return cached::NamedTuple
 end
+
+(; pslin, kslin, D₊s, velocity_conversion, cl) = linear_power_spectrum!()
