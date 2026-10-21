@@ -29,7 +29,7 @@ results = map(βs, γs) do β, γ
         @info "Computing $(scenario)..."
         params = generate_model_params(fluxinput)
         prior = prior_from_scenario(scenario, params)
-        scan(data_mock, m_linear | (; β, γ); initial_params = params, model_1D𝐏_args = (D₊s, velocity_conversion), prior = prior, find_zero_args = (; xatol = 0.01), maxiters = 50_000)
+        scan(data_mock, m_linear | (; β, γ); initial_params = params, model_1D𝐏_args = (lrm,), prior = prior, find_zero_args = (; xatol = 0.01), maxiters = 50_000)
     end
 end
 
@@ -37,7 +37,7 @@ results_forecast = let β = βs[2], γ = γs[2], scenario = :moderate
     @info "Computing forecast for β = $(β), γ = $(γ), scenario = $(scenario)..."
     params = generate_model_params(fluxinput)
     prior = prior_from_scenario(scenario, params)
-    scan(data_mock_forecast, m_linear | (; β, γ); initial_params = params, model_1D𝐏_args = (D₊s, velocity_conversion), prior = prior, find_zero_args = (; xatol = 0.01), maxiters = 50_000)
+    scan(data_mock_forecast, m_linear | (; β, γ); initial_params = params, model_1D𝐏_args = (lrm,), prior = prior, find_zero_args = (; xatol = 0.01), maxiters = 50_000)
 end
 
 # %% Save results

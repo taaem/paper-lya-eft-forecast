@@ -57,12 +57,13 @@ hcds = HCDContaminants(; LLS = hcd_nt[:f_HCD_LLS], subDLA = hcd_nt[:f_HCD_subDLA
 
 # Load DESI for the covariance, load full file
 zs_full = [2.2, 2.4, 2.6, 2.8, 3.0, 3.2, 3.4, 3.6, 3.8, 4.0, 4.2]
-D₊s_full = CLASS.growth_CLASS(zs_full, cl = cl)
-velocity_conversion_full = CLASS.get_velocity_conversion(zs_full, cl = cl)
+growths_full = CLASS.growth_CLASS(zs_full, cl = cl)
+Hs_full = CLASS.H_CLASS(zs_full, cl = cl)
+lrm_full = LymanRedshiftMapping(zs_full, Hs_full, growths_full, h)
 data_desi = load_data(:DESI, zs_full, datadir = datadir, k_cuts = (q_min, Inf))
 
 # Calculate the mock prediction
-ps1d_raw_full = model_1D𝐏(model_lin𝐏(pslin), D₊s_full, velocity_conversion_full, zs_full)();
+ps1d_raw_full = model_1D𝐏(model_lin𝐏(pslin), lrm_full)();
 lyman_input = LymanFluxInput(ps1d_raw_full, bias, metals, hcds)
 ps1d_mock_full = flux𝐏(data_desi, lyman_input)
 

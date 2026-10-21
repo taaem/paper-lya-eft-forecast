@@ -197,10 +197,10 @@ lin𝐏_αβγδ(lin𝐏, k, α, β, γ, δ) = lin𝐏(k) * T²_αβγδ(k, α, 
 end
 
 function extract_compressed_parameters(
-        pslin, zs, D₊s, velocity_conversion;
+        pslin, lrm::LymanRedshiftMapping;
         qₚ = 0.009, zₚ = 3.0, factor_min = 0.5, factor_max = 2.0, deg = 2
     )
-    i_z = argmin(abs.(zs .- zₚ))
+    i_z = argmin(abs.(lrm.zs .- zₚ))
 
     # The range the parameters should be extracted over
     qₚ_min = qₚ * factor_min
@@ -208,7 +208,7 @@ function extract_compressed_parameters(
     qs = logrange(qₚ_min, qₚ_max, 100)
 
     # The values are extracted in velocity space
-    pslin_kms(q) = D₊s[i_z]^2 * velocity_conversion[i_z]^3 * pslin(velocity_conversion[i_z] * q)
+    pslin_kms(q) = lrm.growth_factors[i_z]^2 * lrm.velocity_conversions[i_z]^3 * pslin(lrm.velocity_conversions[i_z] * q)
 
     # Fit a polynomial to the values in log-log and velocity space
     prob = CurveFitProblem(log.(qs ./ qₚ), log.(pslin_kms.(qs)))
@@ -221,7 +221,7 @@ function extract_compressed_parameters(
     return Δ2star, nstar, αstar
 end
 
-@model function model_lin𝐏_αβγδ_compressed(lin𝐏, y, Σ, zs, D₊s, velocity_conversion)
+@model function model_lin𝐏_αβγδ_compressed(lin𝐏, y, Σ, lrm::LymanRedshiftMapping)
     # Priors on parameters
     α ~ LogUniform(0.01, 10.0)
     β ~ Uniform(0.5, 5.0)
@@ -232,7 +232,7 @@ end
     lin𝐏_mod = LogLogInterpolation(ks, lin𝐏_αβγδ.(Ref(lin𝐏), ks, α, β, γ, δ); extrap = Extrap(:extend))
 
     # Extract the compressed parameters
-    compressed_params = extract_compressed_parameters(lin𝐏_mod, zs, D₊s, velocity_conversion)
+    compressed_params = extract_compressed_parameters(lin𝐏_mod, lrm)
     Δ2star := compressed_params[1]
     nstar := compressed_params[2]
     αstar := compressed_params[3] # Not included in likelihood
@@ -270,12 +270,12 @@ end
 Convert the compressed parameters to the primordial parameters. Conversion taken from arXiv:2604.09407 [astro-ph.CO].
 """
 function compressed_to_primordial(
-        compressed_params, δ_compressed_params, fid_params, zs, velocity_conversion;
+        compressed_params, δ_compressed_params, fid_params, lrm::LymanRedshiftMapping;
         kₛ = 0.05 / 0.6781, qₚ = 0.009, zₚ = 3.0
     )
     # Convert cutoffs
-    i_z = argmin(abs.(zs .- zₚ))
-    kₚ = velocity_conversion[i_z] * qₚ
+    i_z = argmin(abs.(lrm.zs .- zₚ))
+    kₚ = lrm.velocity_conversions[i_z] * qₚ
 
     Γ = log(kₚ / kₛ)
     Aₛ = fid_params.Aₛ * exp(log(compressed_params[1] / fid_params.Δ2star) - Γ * δ_compressed_params[2] + 1 / 2 * Γ^2 * δ_compressed_params[3])
@@ -291,7 +291,7 @@ default_prior_compressed = (;
     δαstar = Uniform(-0.5, 0.5),
 )
 
-@model function model_lin𝐏_compressed(T², velocity_conversion, zs, fiducial_params)
+@model function model_lin𝐏_compressed(T², lrm::LymanRedshiftMapping, fiducial_params)
     δΔ2star ~ default_prior_compressed.δΔ2star
     δnstar ~ default_prior_compressed.δnstar
     δαstar ~ default_prior_compressed.δαstar
@@ -300,7 +300,7 @@ default_prior_compressed = (;
     nstar = fiducial_params.nstar + δnstar
     αstar = fiducial_params.αstar + δαstar
 
-    primordial_params = compressed_to_primordial([Δ2star, nstar, αstar], [δΔ2star, δnstar, δαstar], fiducial_params, zs, velocity_conversion)
+    primordial_params = compressed_to_primordial([Δ2star, nstar, αstar], [δΔ2star, δnstar, δαstar], fiducial_params, lrm)
     Aₛ := primordial_params[1]
     nₛ := primordial_params[2]
     αₛ := primordial_params[3]
@@ -500,14 +500,14 @@ function sample_from_planck(θ, run_run = false)
     return df
 end
 
-function compressed_parameters_for_planck(samples, velocity_conversion, D₊s, zs, transfer_square, fid_compressed, compressed_covariance = get_DESI_compressed_covariance())
+function compressed_parameters_for_planck(samples, lrm, transfer_square, fid_compressed, compressed_covariance = get_DESI_compressed_covariance())
     vars = [:Aₛ1e9, :nₛ, :αₛ, :βₛ]
     dist = MvNormal([fid_compressed[1], fid_compressed[2]], compressed_covariance)
     return DataFrames.select(
         samples, :, vars => ByRow(
             (Aₛ1e9, nₛ, αₛ, βₛ) -> let
                 _pslin = (model_lin𝐏_ΛαβCDM(transfer_square) | (; Aₛ1e9 = Aₛ1e9 * 1.0e-9, nₛ, αₛ, βₛ))()
-                _compressed_params = extract_compressed_parameters(_pslin, zs, D₊s, velocity_conversion)
+                _compressed_params = extract_compressed_parameters(_pslin, lrm)
                 _δ = _compressed_params .- fid_compressed
                 loglikelihood(dist, [_compressed_params[1], _compressed_params[2]]), _δ[1], _δ[2]
             end
@@ -790,11 +790,12 @@ function linear_power_spectrum!()
             )
         )
         cl.compute()
-        velocity_conversion = CLASS.get_velocity_conversion(zs, cl = cl)
-        D₊s = CLASS.growth_CLASS(zs, cl = cl)
+
+        Hs = CLASS.H_CLASS(zs, cl = cl)
+        growths = CLASS.growth_CLASS(zs, cl = cl)
         kslin = collect(logrange(1.0e-3, 1.0e4; length = 1000))
         pslin = CLASS.ps_CLASS(kslin; cl = cl)
-        cached = (; pslin, kslin, D₊s, velocity_conversion, cl)
+        cached = (; pslin, kslin, lrm = LymanRedshiftMapping(zs, Hs, growths, h), cl)
         _LINEAR_PS_CACHE[] = cached
     else
         @info "Skipping linear power spectrum calculation, since it's already defined..."
@@ -802,4 +803,4 @@ function linear_power_spectrum!()
     return cached::NamedTuple
 end
 
-(; pslin, kslin, D₊s, velocity_conversion, cl) = linear_power_spectrum!()
+(; pslin, kslin, lrm, cl) = linear_power_spectrum!()

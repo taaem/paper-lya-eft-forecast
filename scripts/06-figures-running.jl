@@ -8,7 +8,7 @@ compvars = (:δΔ2star, :δnstar)
 @info "Loading mock data..."
 data_mock, fluxinput = load_data(:MOCK, zs, datadir = datadir);
 transfer_square = CLASS.get_matter_transfer_square(collect(kslin), Aₛ, nₛ; cl = cl)
-fiducial_compressed = extract_compressed_parameters(pslin, zs, D₊s, velocity_conversion)
+fiducial_compressed = extract_compressed_parameters(pslin, lrm)
 
 # %% Import Fisher matrices
 @info "Reading Fisher matrices and parameters from files..."
@@ -256,8 +256,8 @@ df_planck_comp_moderate = let
     )[compvars, compvars]
     # Resample the Planck posterior in the compressed parameter space to compare with the EFT posterior in the compressed parameter space
     importance_resampling(
-        compressed_parameters_for_planck(df_planck_run_run, velocity_conversion, D₊s, zs, transfer_square, fiducial_compressed, cov);
-        n = 1_000
+        compressed_parameters_for_planck(df_planck_run_run, lrm, transfer_square, fiducial_compressed, cov);
+        n = 5_000
     )
 end
 

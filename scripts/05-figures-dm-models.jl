@@ -20,7 +20,7 @@ let
             f[1, 1];
             xscale = log10,
             yscale = log10,
-            xlabel = L"k_\mathrm{cut} \quad \left[h\;\mathrm{Mpc}^{-1}\right]",
+            xlabel = L"k_\mathrm{step} \quad \left[h\;\mathrm{Mpc}^{-1}\right]",
             ylabel = L"1 - \delta",
             yticks = LogTicks(-2:0),
             xticks = LogTicks(-1:2),
@@ -43,7 +43,7 @@ let
         hideydecorations!(axtop)
         xlims!(axtop, 1.0e1, 1 / 40)
 
-        data_spans = [extrema(data_mock.qs[i] * velocity_conversion[i]) for i in eachindex(zs)]
+        data_spans = [extrema(data_mock.qs[i] * lrm.velocity_conversions[i]) for i in eachindex(zs)]
         p_data = vspan!(
             ax, data_spans .|> first |> minimum, data_spans .|> last |> maximum;
             color = Makie.ColorSchemes.batlowS[2], alpha = 0.5
@@ -92,7 +92,7 @@ let
         f[1, 1];
         xscale = log10,
         yscale = log10,
-        xlabel = L"k_\mathrm{cut} \quad \left[h\;\mathrm{Mpc}^{-1}\right]",
+        xlabel = L"k_\mathrm{step} \quad \left[h\;\mathrm{Mpc}^{-1}\right]",
         ylabel = L"1 - \delta",
         yticks = LogTicks(-2:0),
         xticks = LogTicks(-1:2),
@@ -115,7 +115,7 @@ let
     hideydecorations!(axtop)
     xlims!(axtop, 1.0e1, 1 / 40)
 
-    data_spans = [extrema(data_mock.qs[i] * velocity_conversion[i]) for i in eachindex(zs)]
+    data_spans = [extrema(data_mock.qs[i] * lrm.velocity_conversions[i]) for i in eachindex(zs)]
     p_data = vspan!(
         ax, data_spans .|> first |> minimum, data_spans .|> last |> maximum;
         color = Makie.ColorSchemes.batlowS[2], alpha = 0.5
@@ -166,7 +166,7 @@ let
             f[1, 1];
             xscale = log10,
             yscale = log10,
-            xlabel = L"k_\mathrm{cut} \quad \left[h\;\mathrm{Mpc}^{-1}\right]",
+            xlabel = L"k_\mathrm{step} \quad \left[h\;\mathrm{Mpc}^{-1}\right]",
             ylabel = L"1 - \delta",
             yticks = LogTicks(-2:0),
             xticks = LogTicks(-1:2),
@@ -190,7 +190,7 @@ let
         xlims!(axtop, 1.0e1, 1 / 40)
 
         # Mark the data region
-        data_spans = [extrema(data_mock.qs[i] * velocity_conversion[i]) for i in eachindex(zs)]
+        data_spans = [extrema(data_mock.qs[i] * lrm.velocity_conversions[i]) for i in eachindex(zs)]
         p_data = vspan!(
             ax, data_spans .|> first |> minimum, data_spans .|> last |> maximum;
             color = Makie.ColorSchemes.batlowS[2], alpha = 0.5

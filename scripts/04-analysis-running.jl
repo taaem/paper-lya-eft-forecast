@@ -13,7 +13,7 @@ transfer_square = CLASS.get_matter_transfer_square(collect(kslin), Aₛ, nₛ; c
 
 # %% Compute Fisher matrix w/ running of running
 @info "Computing Fisher matrix w/ running of running..."
-m_run_run = model_flux𝐏(data_mock; model_1D𝐏 = model_1D𝐏(model_lin𝐏_ΛαβCDM(transfer_square), D₊s, velocity_conversion, zs))
+m_run_run = model_flux𝐏(data_mock; model_1D𝐏 = model_1D𝐏(model_lin𝐏_ΛαβCDM(transfer_square), lrm))
 params_run_run = merge((; Aₛ1e9 = Aₛ * 1.0e9, nₛ = nₛ, αₛ = αₛ, βₛ = βₛ), generate_model_params(fluxinput))
 F_run_run = fishermatrix(m_run_run, params_run_run)
 
@@ -22,19 +22,19 @@ F_run_run = fishermatrix(m_run_run, params_run_run)
 
 # %% Compute Fisher matrix w/ running of running for the forecast
 @info "Computing Fisher matrix w/ running of running for forecast..."
-m_run_run_forecast = model_flux𝐏(data_mock_forecast; model_1D𝐏 = model_1D𝐏(model_lin𝐏_ΛαβCDM(transfer_square), D₊s, velocity_conversion, zs))
+m_run_run_forecast = model_flux𝐏(data_mock_forecast; model_1D𝐏 = model_1D𝐏(model_lin𝐏_ΛαβCDM(transfer_square), lrm))
 F_run_run_forecast = fishermatrix(m_run_run_forecast, params_run_run)
 @info "Saving to $(joinpath(resultdir, "04-fisher-run-run-forecast.jld2"))..."
 @save joinpath(resultdir, "04-fisher-run-run-forecast.jld2") F = F_run_run_forecast params = params_run_run
 
 # %% Compute Fisher matrix w/o running in compressed parameters
 @info "Computing Fisher matrix in compressed parameters..."
-fiducial_compressed = extract_compressed_parameters(pslin, zs, D₊s, velocity_conversion)
+fiducial_compressed = extract_compressed_parameters(pslin, lrm)
 fiducial_params = (; Aₛ, nₛ, αₛ, Δ2star = fiducial_compressed[1], nstar = fiducial_compressed[2], αstar = fiducial_compressed[3])
 params_compressed = merge((; δΔ2star = 0.0, δnstar = 0.0), generate_model_params(fluxinput))
 
 # No running included in the compressed parameters, so we fix δαstar = 0.0
-m_compressed = fix(model_flux𝐏(data_mock; model_1D𝐏 = model_1D𝐏(model_lin𝐏_compressed(transfer_square, velocity_conversion, zs, fiducial_params), D₊s, velocity_conversion, zs)), (; δαstar = 0.0))
+m_compressed = fix(model_flux𝐏(data_mock; model_1D𝐏 = model_1D𝐏(model_lin𝐏_compressed(transfer_square, lrm, fiducial_params), lrm)), (; δαstar = 0.0))
 F_compressed = fishermatrix(m_compressed, params_compressed)
 @info "Saving to $(joinpath(resultdir, "04-fisher-compressed.jld2"))..."
 @save joinpath(resultdir, "04-fisher-compressed.jld2") F = F_compressed params = params_compressed
@@ -42,11 +42,12 @@ F_compressed = fishermatrix(m_compressed, params_compressed)
 # %% Full DESI range for validation plots
 @info "Computing Fisher matrix for the full range in compressed parameters..."
 zs_fr = [2.2, 2.4, 2.6, 2.8, 3.0, 3.2, 3.4, 3.6, 3.8, 4.0, 4.2]
-D₊s_fr = CLASS.growth_CLASS(zs_fr, cl = cl)
-velocity_conversion_fr = CLASS.get_velocity_conversion(zs_fr, cl = cl)
+growth_fr = CLASS.growth_CLASS(zs_fr, cl = cl)
+Hs_fr = CLASS.H_CLASS(zs_fr, cl = cl)
+lrm_fr = LymanRedshiftMapping(zs_fr, Hs_fr, growth_fr, h)
 data_mock_fr, fluxinput_fr = load_data(:MOCK, zs_fr, datadir = datadir; k_cuts = (q_min, Inf))
 
-m_compressed_fr = fix(model_flux𝐏(data_mock_fr; model_1D𝐏 = model_1D𝐏(model_lin𝐏_compressed(transfer_square, velocity_conversion_fr, zs_fr, fiducial_params), D₊s_fr, velocity_conversion_fr, zs_fr)), (; δαstar = 0.0))
+m_compressed_fr = fix(model_flux𝐏(data_mock_fr; model_1D𝐏 = model_1D𝐏(model_lin𝐏_compressed(transfer_square, lrm_fr, fiducial_params), lrm_fr)), (; δαstar = 0.0))
 F_compressed_fr = fishermatrix(m_compressed_fr, params_compressed)
 @info "Saving to $(joinpath(resultdir, "04-fisher-compressed-fullrange.jld2"))..."
 @save joinpath(resultdir, "04-fisher-compressed-fullrange.jld2") F = F_compressed_fr params = params_compressed

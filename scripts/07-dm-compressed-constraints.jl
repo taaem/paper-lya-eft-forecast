@@ -28,7 +28,7 @@ i_m = 2
 γ = γs[2]
 
 # %% Define functions
-Δ2star_ref, nstar_ref, αstar_ref = extract_compressed_parameters(pslin, zs, D₊s, velocity_conversion)
+Δ2star_ref, nstar_ref, αstar_ref = extract_compressed_parameters(pslin, lrm)
 dist_desi = MvNormal([Δ2star_ref, nstar_ref], get_DESI_compressed_covariance())
 dists = NamedTuple([scenario => MvNormal([Δ2star_ref, nstar_ref], cov[scenario]) for scenario in keys(scenarios)])
 
@@ -46,7 +46,7 @@ results = map(scenarios) do scenario
     @info "Computing $(scenario)..."
     distribution = dists[scenario]
 
-    model = model_lin𝐏_αβγδ_compressed(pslin, distribution.μ, distribution.Σ, zs, D₊s, velocity_conversion) | (; β, γ)
+    model = model_lin𝐏_αβγδ_compressed(pslin, distribution.μ, distribution.Σ, lrm) | (; β, γ)
 
     scan = LineScan(parametergrid, (lp, lp_ref) -> LoopsInTheForest.score_sqrtΔχ²(lp, lp_ref; offset = threshold), A42())
 
@@ -56,7 +56,7 @@ end
 results_desi = let
     @info "Computing DESI scenario..."
 
-    model = model_lin𝐏_αβγδ_compressed(pslin, dist_desi.μ, dist_desi.Σ, zs, D₊s, velocity_conversion) | (; β, γ)
+    model = model_lin𝐏_αβγδ_compressed(pslin, dist_desi.μ, dist_desi.Σ, lrm) | (; β, γ)
 
     scan = LineScan(parametergrid, (lp, lp_ref) -> LoopsInTheForest.score_sqrtΔχ²(lp, lp_ref; offset = threshold), A42())
 
@@ -76,7 +76,7 @@ let
     ax = Makie.Axis(
         f[1, 1];
         xscale = log10,
-        xlabel = L"k_\mathrm{cut} \quad \left[h\;\mathrm{Mpc}^{-1}\right]",
+        xlabel = L"k_\mathrm{step} \quad \left[h\;\mathrm{Mpc}^{-1}\right]",
         ylabel = L"1 - \delta",
         # yticks = 0.0:0.1:1.0,
         yticks = LogTicks(-2:1),
@@ -102,13 +102,13 @@ let
     xlims!(axtop, 1.0e1, 1.0e-2)
 
     # Mark the data region
-    data_spans = [extrema(data_mock.qs[i] * velocity_conversion[i]) for i in eachindex(zs)]
+    data_spans = [extrema(data_mock.qs[i] * lrm.velocity_conversions[i]) for i in eachindex(zs)]
     p_data = vspan!(
         ax, data_spans .|> first |> minimum, data_spans .|> last |> maximum;
         color = Makie.ColorSchemes.batlowS[2], alpha = 0.5
     )
 
-    p_star = vlines!(ax, 0.009 * velocity_conversion[zs .≈ 3.0], color = :gray, linewidth = 2, linestyle = :dot)
+    p_star = vlines!(ax, 0.009 * lrm.velocity_conversions[zs .≈ 3.0], color = :gray, linewidth = 2, linestyle = :dot)
 
     plot_eft = let scenario = :moderate, r = eft_results[:moderate]
         color = Cycled(5)
@@ -171,7 +171,7 @@ let
     ax = Makie.Axis(
         f[1, 1];
         xscale = log10,
-        xlabel = L"k_\mathrm{cut} \quad \left[h\;\mathrm{Mpc}^{-1}\right]",
+        xlabel = L"k_\mathrm{step} \quad \left[h\;\mathrm{Mpc}^{-1}\right]",
         ylabel = L"1 - \delta",
         # yticks = 0.0:0.1:1.0,
         yticks = LogTicks(-2:1),
@@ -197,13 +197,13 @@ let
     xlims!(axtop, 1.0e1, 1.0e-2)
 
     # Mark the data region
-    data_spans = [extrema(data_mock.qs[i] * velocity_conversion[i]) for i in eachindex(zs)]
+    data_spans = [extrema(data_mock.qs[i] * lrm.velocity_conversions[i]) for i in eachindex(zs)]
     p_data = vspan!(
         ax, data_spans .|> first |> minimum, data_spans .|> last |> maximum;
         color = Makie.ColorSchemes.batlowS[2], alpha = 0.5
     )
 
-    p_star = vlines!(ax, 0.009 * velocity_conversion[zs .≈ 3.0], color = :gray, linewidth = 2, linestyle = :dot)
+    p_star = vlines!(ax, 0.009 * lrm.velocity_conversions[zs .≈ 3.0], color = :gray, linewidth = 2, linestyle = :dot)
 
     plot_compressed = let r = results_desi
         color = Cycled(3)

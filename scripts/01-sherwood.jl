@@ -28,8 +28,9 @@ cl.set(
 )
 cl.compute()
 
-velocity_conversion = CLASS.get_velocity_conversion(zs; cl = cl)
-D₊s = CLASS.growth_CLASS(zs; cl = cl)
+Hs = CLASS.H_CLASS(zs; cl = cl)
+growths = CLASS.growth_CLASS(zs; cl = cl)
+lrm = LymanRedshiftMapping(zs, Hs, growths, h)
 pslin = CLASS.ps_CLASS(kslin; cl = cl)
 
 # %% Load the sim
@@ -41,7 +42,7 @@ data = LymanDataModel(data; flux𝐏 = data.flux𝐏 .* scale, σ = data.σ .* s
 
 # %% Compute 1D PS
 @info "Computing 1D power spectrum..."
-ps1d = model_1D𝐏(model_lin𝐏(pslin), D₊s, velocity_conversion, zs)()
+ps1d = model_1D𝐏(model_lin𝐏(pslin), lrm)()
 
 # %% Setup Turing model without contaminants
 @info "Setting up Turing model..."
