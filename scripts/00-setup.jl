@@ -171,7 +171,7 @@ Transfer function:
 T(k) = (1 - δ)\\left[1 + (α k)^β\\right]^γ + δ
 ```
 """
-T²_αβγδ(k, α, β, γ, δ) = (1 - δ) * (1 + (α * k)^β)^γ + δ
+T_αβγδ(k, α, β, γ, δ) = ((1 - δ) * (1 + (α * k)^β)^γ + δ)
 
 """
     lin𝐏_αβγδ(lin𝐏, k, α, β, γ, δ)
@@ -181,7 +181,7 @@ Modified linear PS:
 P_\\mathrm{lin}(k) = P(k) × T^2(k)
 ```
 """
-lin𝐏_αβγδ(lin𝐏, k, α, β, γ, δ) = lin𝐏(k) * T²_αβγδ(k, α, β, γ, δ)^2
+lin𝐏_αβγδ(lin𝐏, k, α, β, γ, δ) = lin𝐏(k) * T_αβγδ(k, α, β, γ, δ)^2
 
 @model function model_lin𝐏_αβγδ(lin𝐏)
     # Priors on parameters
@@ -761,8 +761,8 @@ h = 0.6781
 zs = [2.6, 2.8, 3.0, 3.2, 3.4, 3.6]
 # zs = [2.2, 2.4, 2.6, 2.8, 3.0, 3.2, 3.4, 3.6, 3.8, 4.0, 4.2]
 # DM models
-βs = [1.2, 2 * 1.2, 4 * 1.2]
-γs = [-6, -5 / 1.2, -2]
+βs = [1, 2 * 1.12, 4]
+γs = [-6, -5 / 1.12, -2]
 scenarios = (; conservative = :conservative, moderate = :moderate, aggressive = :aggressive)
 
 # Cut in velocity space

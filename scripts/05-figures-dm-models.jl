@@ -268,11 +268,11 @@ let
         limits = ((1.0e-1, 1.0e2), (0.0, 1.05)),
     )
 
-    for i in 1:15
+    for i in 1:14
         α = results[i_m][:conservative][i].param[:α]
         δ = results[i_m][:conservative][i].param[:δ]
         if δ > 0.1
-            lines!(ax, kslin, T²_αβγδ.(kslin, α, β, γ, δ); label = L"\alpha = %$(@sprintf(\"%1.2f\",α)),\; \delta = %$(@sprintf(\"%1.2f\", δ))")
+            lines!(ax, kslin, T_αβγδ.(kslin, α, β, γ, δ) .^ 2; label = L"\alpha = %$(@sprintf(\"%1.2f\",α)),\; \delta = %$(@sprintf(\"%1.2f\", δ))")
         end
     end
     axislegend(ax, L"\beta \approx %$(round(βs[i_m]; sigdigits = 2)), \; \gamma \approx %$(round(γs[i_m]; sigdigits = 2))"; position = :lb, nbanks = 5, labelsize = 9, titlesize = 9, titlegap = 0, columngap = 3, rowgap = 0, orientation = :horizontal)
