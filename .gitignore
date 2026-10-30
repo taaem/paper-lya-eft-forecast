@@ -8,3 +8,4 @@ external/planck-chains/*
 # Don't include automatically generated conda env of PythonCall.jl
 .CondaPkg
 old/
+results/08-dm-mock-scan.jld2
