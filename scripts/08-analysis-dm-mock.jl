@@ -112,11 +112,11 @@ let
         f[1, 1];
         xaxisposition = :top, xscale = log10,
         xlabel = L"\alpha \quad \left[\mathrm{Mpc}\;h^{-1}\right]",
-        xticks = LogTicks(-2:1), xgridvisible = false, xminorticksvisible = true, xminorticks = IntervalsBetween(9), xreversed = true
+        xticks = LogTicks(-2:1), xgridvisible = false, xminorticksvisible = true, xminorticks = IntervalsBetween(9)
     )
     hidespines!(axtop)
     hideydecorations!(axtop)
-    xlims!(axtop, extrema(αs))
+    xlims!(axtop, αs |> extrema |> reverse)
 
     cmap = cgrad(:lajolla; rev = true)
     x, y, lps = extract(results)
