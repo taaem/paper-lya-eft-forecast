@@ -15,17 +15,12 @@ scenarios = (; conservative = :conservative, moderate = :moderate, aggressive = 
 cov = NamedTuple(
     [
         scenario => ComponentMatrix(
-                Symmetric(inv(F + prior_to_fisher!(zero(F), prior_from_scenario(scenario, θ)))),
-                ComponentArrays.getaxes(F)
-            )[(:δΔ2star, :δnstar), (:δΔ2star, :δnstar)]
+            Symmetric(inv(F + prior_to_fisher!(zero(F), prior_from_scenario(scenario, θ)))),
+            ComponentArrays.getaxes(F)
+        )[(:δΔ2star, :δnstar), (:δΔ2star, :δnstar)]
             for scenario in keys(scenarios)
     ]
 )
-
-# %%
-i_m = 2
-β = βs[2]
-γ = γs[2]
 
 # %% Define functions
 Δ2star_ref, nstar_ref, αstar_ref = extract_compressed_parameters(pslin, lrm)
@@ -40,13 +35,13 @@ parametergrid = [(α, δ = δrange) for α in αgrid]
 threshold = χ²threshold(0.95; sides = 1)
 scenarios = (; conservative = :conservative, moderate = :moderate, aggressive = :aggressive)
 
-@info "Running parameter scan for β = $(β), γ = $(γ), scenarios = $(keys(scenarios))..."
+@info "Running parameter scan for β = $(β_wdm), γ = $(γ_wdm), scenarios = $(keys(scenarios))..."
 
 results = map(scenarios) do scenario
     @info "Computing $(scenario)..."
     distribution = dists[scenario]
 
-    model = model_lin𝐏_αβγδ_compressed(pslin, distribution.μ, distribution.Σ, lrm) | (; β, γ)
+    model = model_lin𝐏_αβγδ_compressed(pslin, distribution.μ, distribution.Σ, lrm) | (; β = β_wdm, γ = γ_wdm)
 
     scan = LineScan(parametergrid, (lp, lp_ref) -> LoopsInTheForest.score_sqrtΔχ²(lp, lp_ref; offset = threshold), A42())
 
@@ -56,7 +51,7 @@ end
 results_desi = let
     @info "Computing DESI scenario..."
 
-    model = model_lin𝐏_αβγδ_compressed(pslin, dist_desi.μ, dist_desi.Σ, lrm) | (; β, γ)
+    model = model_lin𝐏_αβγδ_compressed(pslin, dist_desi.μ, dist_desi.Σ, lrm) | (; β = β_wdm, γ = γ_wdm)
 
     scan = LineScan(parametergrid, (lp, lp_ref) -> LoopsInTheForest.score_sqrtΔχ²(lp, lp_ref; offset = threshold), A42())
 
@@ -67,12 +62,12 @@ end
 # Load the EFT results
 @info "Loading EFT results from $(joinpath(resultdir, "03-delta-profile.jld2"))..."
 i_m = 2
-eft_results = jldopen(joinpath(resultdir, "03-delta-profile.jld2"))["results"][i_m]
+eft_results = jldopen(joinpath(resultdir, "03-delta-profile.jld2"))["results_wdm"]
 
 # %% Plot (same as before)
 @info "Plotting results..."
 let
-    f = Figure(size = (440, 280); fontsize = 11)
+    f = Figure(size = (0.8 * 440, 280); fontsize = 11)
     ax = Makie.Axis(
         f[1, 1];
         xscale = log10,
@@ -101,17 +96,10 @@ let
     hideydecorations!(axtop)
     xlims!(axtop, 1.0e1, 1.0e-2)
 
-    # Mark the data region
-    data_spans = [extrema(data_mock.qs[i] * lrm.velocity_conversions[i]) for i in eachindex(zs)]
-    p_data = vspan!(
-        ax, data_spans .|> first |> minimum, data_spans .|> last |> maximum;
-        color = Makie.ColorSchemes.batlowS[2], alpha = 0.5
-    )
-
     p_star = vlines!(ax, 0.009 * lrm.velocity_conversions[zs .≈ 3.0], color = :gray, linewidth = 2, linestyle = :dot)
 
     plot_eft = let scenario = :moderate, r = eft_results[:moderate]
-        color = Cycled(5)
+        color = Cycled(7)
 
         αs, δs, _ = extract(r)
         ks = reverse(1 ./ αs)
@@ -120,7 +108,7 @@ let
         δs_itp = pchip_interp(ks, reverse(δs))
 
         # Fill band
-        p_band = band!(ax, ks_fg, ones(length(ks_fg)), 1 .- δs_itp(ks_fg); color = color, alpha = 0.5)
+        p_band = band!(ax, ks_fg, ones(length(ks_fg)), 1 .- δs_itp(ks_fg); color = color, alpha = 0.7)
         # Limit curves
         lines!(ax, ks_fg, 1 .- δs_itp(ks_fg); color = color, linestyle = :solid, linewidth = 1.5)
         # Construct Legend Element manually
@@ -130,7 +118,7 @@ let
     end
 
     plot_compressed = let r = results[:moderate]
-        color = Cycled(1)
+        color = Cycled(4)
         αs, δs, _ = extract(r)
         ks = reverse(1 ./ αs)
         ks_fg = logrange(extrema(ks)..., length = 1000)
@@ -139,7 +127,7 @@ let
 
 
         # Fill band
-        p_band = band!(ax, ks_fg, ones(length(ks_fg)), 1 .- δs_itp(ks_fg); color = color, alpha = 0.5)
+        p_band = band!(ax, ks_fg, ones(length(ks_fg)), 1 .- δs_itp(ks_fg); color = color, alpha = 0.7)
         # Limit curves
         lines!(ax, ks_fg, 1 .- δs_itp(ks_fg); color = color, linestyle = :solid, linewidth = 1.5)
         # Construct Legend Element manually
@@ -148,21 +136,16 @@ let
         [p_band, band_line]
     end
 
-    # Dummy legend to show the β, γ values
-    axislegend(
-        ax, [PolyElement(color = :transparent)], [L"\beta \approx %$(round(β; sigdigits = 2)), \; \gamma \approx %$(round(γ; sigdigits = 2))"];
-        position = :lt, patchsize = (0, 0), patchlabelgap = 0,
-    )
-
     # Real legend for the curves
-    Legend(
-        f[1, 2],
-        [[p_data, p_star], [plot_eft, plot_compressed]],
-        [["Data", L"k_\star|_{z=3}"], ["EFT", "Compressed"]],
-        [nothing, "Moderate"]; groupgap = 3,
+    axislegend(
+        ax,
+        [p_star, plot_eft, plot_compressed],
+        [L"k_\star|_{z=3}", "EFT", "Compressed"];
+        position = :rb
     )
 
     save(joinpath(resultdir, "07-delta-profile-compressed-comparison.pdf"), f; backend = CairoMakie, pt_per_unit = 1)
+    f
 end
 
 # %% DESI covariance
@@ -196,13 +179,6 @@ let
     hideydecorations!(axtop)
     xlims!(axtop, 1.0e1, 1.0e-2)
 
-    # Mark the data region
-    data_spans = [extrema(data_mock.qs[i] * lrm.velocity_conversions[i]) for i in eachindex(zs)]
-    p_data = vspan!(
-        ax, data_spans .|> first |> minimum, data_spans .|> last |> maximum;
-        color = Makie.ColorSchemes.batlowS[2], alpha = 0.5
-    )
-
     p_star = vlines!(ax, 0.009 * lrm.velocity_conversions[zs .≈ 3.0], color = :gray, linewidth = 2, linestyle = :dot)
 
     plot_compressed = let r = results_desi
@@ -215,7 +191,7 @@ let
 
 
         # Fill band
-        p_band = band!(ax, ks_fg, ones(length(ks_fg)), 1 .- δs_itp(ks_fg); color = color, alpha = 0.5)
+        p_band = band!(ax, ks_fg, ones(length(ks_fg)), 1 .- δs_itp(ks_fg); color = color, alpha = 0.7)
         # Limit curves
         lines!(ax, ks_fg, 1 .- δs_itp(ks_fg); color = color, linestyle = :solid, linewidth = 1.5)
         # Construct Legend Element manually
@@ -236,7 +212,7 @@ let
 
 
         # Fill band
-        p_band = band!(ax, ks_fg, ones(length(ks_fg)), 1 .- δs_itp(ks_fg); color = color, alpha = 0.5)
+        p_band = band!(ax, ks_fg, ones(length(ks_fg)), 1 .- δs_itp(ks_fg); color = color, alpha = 0.7)
         # Limit curves
         lines!(ax, ks_fg, 1 .- δs_itp(ks_fg); color = color, linestyle = :solid, linewidth = 1.5)
         # Construct Legend Element manually
@@ -245,21 +221,15 @@ let
         [p_band, band_line]
     end
 
-
-    axislegend(
-        ax, [PolyElement(color = :transparent)], [L"\beta \approx %$(round(β; sigdigits = 2)), \; \gamma \approx %$(round(γ; sigdigits = 2))"];
-        position = :lt,
-        patchsize = (0, 0),
-        patchlabelgap = 0,
-    )
-
     axislegend(
         ax,
-        [p_data, plot_eft, plot_compressed],
-        ["Data", "EFT (Moderate)", L"Compressed ($\mathbf{C}_\mathrm{DESI}$)"];
+        [p_star, plot_eft, plot_compressed],
+        [L"k_\star|_{z=3}", "EFT (Moderate)", L"Compressed ($\mathbf{C}_\mathrm{DESI}$)"];
         position = :rb
     )
 
     save(joinpath(resultdir, "07-delta-profile-desi-compressed.pdf"), f; backend = CairoMakie, pt_per_unit = 1)
     f
 end
+
+# %%

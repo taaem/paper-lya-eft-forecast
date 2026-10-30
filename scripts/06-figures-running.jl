@@ -35,10 +35,10 @@ df_planck_run_run = sample_from_planck(θ_run_run, true)
 # %% Pairplot defaults
 function series(df::DataFrame; color = :black, alpha = 1.0, label = "", linestyle = :solid, kwargs...)
     return PairPlots.Series(df; color = color, alpha = alpha, kwargs...) => (
-        PairPlots.Contourf(alpha = alpha * 0.75, sigmas = [1, 2], bandwidth = 2),
+        PairPlots.Contourf(alpha = alpha * 0.7, sigmas = [1, 2], bandwidth = 2),
         PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = linestyle, linewidth = 1.5),
         PairPlots.MarginDensity(bandwidth = 2, linestyle = linestyle, linewidth = 2),
-        PairPlots.MarginQuantileText(),
+        PairPlots.MarginQuantileText(nozero_formatter),
     )
 end
 
@@ -75,7 +75,8 @@ let
         series(df_run_run_conservative[!, [primvars...]]; color = scenario_attrs[:conservative][:color], linestyle = scenario_attrs[:conservative][:linestyle]),
         series(df_run_run_moderate[!, [primvars...]]; color = scenario_attrs[:moderate][:color], linestyle = scenario_attrs[:moderate][:linestyle]),
         series(df_run_run_aggressive[!, [primvars...]]; color = scenario_attrs[:aggressive][:color], linestyle = scenario_attrs[:aggressive][:linestyle]),
-        PairPlots.Series(df_planck_run_run[!, [primvars...]]; color = scenario_attrs[:planck][:color]) => (PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = scenario_attrs[:planck][:linestyle], linewidth = 1.5),),
+        PairPlots.Series(df_planck_run_run[!, [primvars...]]; color = scenario_attrs[:planck][:color])
+            => (PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = scenario_attrs[:planck][:linestyle], linewidth = 1.5), PairPlots.MarginQuantileText(nozero_formatter)),
         labels = Dict(zip(primvars, map(latex, primvars))),
         bodyaxis = (xgridvisible = true, ygridvisible = true),
         diagaxis = (xgridvisible = true, ygridvisible = true)
@@ -138,7 +139,8 @@ let
         gs[1:length(compvars), 1:length(compvars)],
         series(df_comp_conservative[!, [compvars...]]; color = scenario_attrs[:conservative][:color], linestyle = scenario_attrs[:conservative][:linestyle]),
         series(df_comp_moderate[!, [compvars...]]; color = scenario_attrs[:moderate][:color], linestyle = scenario_attrs[:moderate][:linestyle]),
-        series(df_comp_agressive[!, [compvars...]]; color = scenario_attrs[:aggressive][:color], linestyle = scenario_attrs[:aggressive][:linestyle]), labels = Dict(zip(compvars, map(latex, compvars))),
+        series(df_comp_agressive[!, [compvars...]]; color = scenario_attrs[:aggressive][:color], linestyle = scenario_attrs[:aggressive][:linestyle]),
+        labels = Dict(zip(compvars, map(latex, compvars))),
         axis = (;
             δΔ2star = (; lims = (; low = -0.2, high = 0.2)),
             δnstar = (; lims = (; low = -0.2, high = 0.2)),
@@ -296,15 +298,14 @@ end
 
 # %% PCA analysis in primordial parameters with running of running
 @info "PCA analysis in primordial parameters with running of running"
-plot_corr_and_pca(joinpath(resultdir, "06-run-run"), F_run_run)
+plot_corr_and_pca(joinpath(resultdir, "06-run-run"), F_run_run; idx_split = 4)
 
 # %% PCA analysis in primordial parameters
 @info "PCA analysis in compressed parameters"
-plot_corr_and_pca(joinpath(resultdir, "06-compressed"), F_comp)
+plot_corr_and_pca(joinpath(resultdir, "06-compressed"), F_comp; idx_split = 2)
 
 # %% Example linear power spectra plot
 @info "Plotting example linear power spectra for different αₛ and βₛ values..."
-using Printf
 let
     f = Figure(size = (440, 440); fontsize = 11, palette = (; color = Makie.ColorSchemes.batlow10))
     ax = Makie.Axis(

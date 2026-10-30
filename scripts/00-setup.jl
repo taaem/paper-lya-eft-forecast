@@ -14,6 +14,7 @@ using MathTeXEngine
 using CairoMakie
 using PairPlots
 using Colors
+using Printf
 # Statistics
 using Turing
 using FlexiChains
@@ -50,12 +51,15 @@ function load_data(source::Symbol, zs::Vector; datadir = joinpath(@__DIR__, "dat
     end
 end
 
-function _get_F̄s_DESI(zs)
-    df = DataFrame(
-        zs = [2.2, 2.4, 2.6, 2.8, 3.0, 3.2, 3.4, 3.6, 3.8, 4.0, 4.2],
-        F̄s = [0.8147, 0.7905, 0.7639, 0.7306, 0.6851, 0.6347, 0.5804, 0.5317, 0.4812, 0.4297, 0.3775]
-    )
-    return df[in.(df.zs, Ref(zs)), :F̄s]
+"""
+    get_F̄s(zs)
+
+Returns the mean flux values for the given redshifts.
+The mean flux values are computed using the power-law evolution from arXiv:2405.06743.
+"""
+function _get_F̄s(zs)
+    τeff = LoopsInTheForest.PowerLawEvolution(0.00246, 3.62, 0.0).(zs) # from 2405.06743
+    return exp.(-τeff)
 end
 
 function _load_DESI_DR1_QMLE(
@@ -97,7 +101,7 @@ function _load_DESI_DR1_QMLE(
     σ = partitioned(data[full_mask, :E_PK], parts)
     Σ = PDMat(Symmetric(cov[full_mask, full_mask])) # Pre-calculate decomposition
 
-    return LymanDataModel(zs, qs, P, σ, Σ, _get_F̄s_DESI(zs))
+    return LymanDataModel(zs, qs, P, σ, Σ, _get_F̄s(zs))
 end
 
 function get_DESI_compressed_covariance(; scale = 1.0)
@@ -129,9 +133,10 @@ function _load_SHERWOOD(zs, datadir; k_cuts = (1.0e-3, 1.0e-1))
     P_cut = partitioned(P[mask], parts)
     σ_cut = partitioned(σ[mask], parts)
 
-    Σ = Diagonal(vecflattened(σ_cut) .^ 2)
+    Σ = PDMat(Diagonal(vecflattened(σ_cut) .^ 2))
 
-    return LymanDataModel(zs, qs_cut, P_cut, σ_cut, Σ, zeros(size(zs)))
+    # The Sherwood data does not provide mean flux values, so we set them such that ln(̄F) = 1.0 for now.
+    return LymanDataModel(zs, qs_cut, P_cut, σ_cut, Σ, fill(0.0, size(zs)))
 end
 
 function _load_MOCK(zs, datadir; k_cuts = (1.0e-3, 2.8e-2))
@@ -339,6 +344,76 @@ function set_plot_defaults()
         merge(theme_latexfonts(), Theme(; palette = (color = Makie.categorical_colors(:batlowS, 10),), Band = (cycle = [:color],)));
         CairoMakie = (; px_per_unit = 3)
     )
+end
+
+# PairPlots.jl formatter
+function margin_confidence_default_formatter(low, mid, high)
+    largest_error = max(abs(high), abs(low))
+    # Fallback for series with no variance
+    if largest_error == 0
+        if mid == 0
+            digits_after_dot = 0
+        else
+            digits_after_dot = max(0, 1 - round(Int, log10(abs(mid))))
+        end
+        title = @sprintf("%.*f", digits_after_dot, mid)
+        return title
+    end
+
+    digits_after_dot = max(0, 1 - round(Int, log10(largest_error)))
+    use_scientific = digits_after_dot > 4
+
+    if use_scientific
+        if round(low, digits = digits_after_dot) == round(high, digits = digits_after_dot)
+            title = Makie.rich(
+                "(",
+                @sprintf("%.1f", mid * 10^(digits_after_dot - 1)),
+                " ± ",
+                @sprintf("%.1f", high * 10^(digits_after_dot - 1)),
+                ") × 10",
+                Makie.superscript(@sprintf("-%d", digits_after_dot - 1))
+            )
+        else
+            title = Makie.rich(
+                "( ",
+                @sprintf("%.1f", mid * 10^(digits_after_dot - 1)),
+                Makie.left_subsup(
+                    @sprintf("-%.1f", low * 10^(digits_after_dot - 1)),
+                    @sprintf("+%.1f", high * 10^(digits_after_dot - 1))
+                ),
+                " ) × 10",
+                Makie.superscript(@sprintf("-%d", digits_after_dot - 1))
+            )
+        end
+    else
+        if round(low, digits = digits_after_dot) == round(high, digits = digits_after_dot)
+            title = Makie.rich(
+                @sprintf("%.*f", digits_after_dot, mid),
+                " ± ",
+                @sprintf("%.*f", digits_after_dot, high),
+            )
+        else
+            title = Makie.rich(
+                @sprintf("%.*f", digits_after_dot, mid),
+                Makie.left_subsup(
+                    @sprintf("−%.*f", digits_after_dot, low),
+                    @sprintf("+%.*f", digits_after_dot, high),
+                )
+            )
+        end
+    end
+
+    return title
+end
+
+function nozero_formatter(low, mid, high)
+    err = max(abs(low), abs(high))
+    if err > 0
+        digits = max(0, 1 - round(Int, log10(err)))   # same as the package's rule
+        round(mid, digits = digits) == 0 && (mid = 0.0) # catches -1e-17 etc.
+    end
+    mid == 0 && (mid = 0.0)                           # catches exact -0.0
+    return margin_confidence_default_formatter(low, mid, high)
 end
 
 scenario_labels = (;
@@ -616,7 +691,7 @@ function save_mode_diagnostic(filename, model, mode_result, data; description = 
 end
 
 
-function plot_corr_and_pca(basepath, F::AbstractMatrix; threshold = 0.4)
+function plot_corr_and_pca(basepath, F::AbstractMatrix; threshold = 0.4, idx_split = 0)
     C = ComponentMatrix(inv(F), ComponentArrays.getaxes(F))
     σ = ComponentVector(sqrt.(diag(C)), ComponentArrays.getaxes(F)[1])
     𝒞 = ComponentMatrix(C ./ (σ * σ'), ComponentArrays.getaxes(F))
@@ -626,16 +701,15 @@ function plot_corr_and_pca(basepath, F::AbstractMatrix; threshold = 0.4)
     n_params = length(param_names)
     # Correlation matrix plot
     let
-        f = Figure(size = (440, 350), fontsize = 11)
+        f = Figure(size = (400, 400), fontsize = 9)
 
         ax = Makie.Axis(
-            f[1, 1];
-            aspect = DataAspect(),
+            f[2, 1];
             xticks = (1:n_params, param_names),
             xticklabelrotation = 45,
             yticks = (1:n_params, reverse(param_names)),
-            yticklabelsize = 9,
-            xticklabelsize = 9,
+            yticklabelsize = 7,
+            xticklabelsize = 7,
         )
 
         # Only show the lower triangle of the correlation matrix
@@ -651,21 +725,26 @@ function plot_corr_and_pca(basepath, F::AbstractMatrix; threshold = 0.4)
                 if abs(𝒞_masked[i, j]) >= threshold
                     text!(
                         ax, j, i_rev,
-                        text = string(round(𝒞_masked[i, j], digits = 2)),
+                        text = @sprintf("%+.*f", 2, 𝒞_masked[i, j]) |> latexstring,
                         align = (:center, :center),
-                        fontsize = 6,
+                        fontsize = 4,
                         color = :white,
                     )
                 end
             end
         end
-        Colorbar(f[1, 2], hm, label = "Correlation")
+        Colorbar(f[1, 1], hm, label = "Correlation", vertical = false)
+        if idx_split > 0
+            vlines!(ax, idx_split + 0.5; color = :black, linewidth = 1)
+        end
+        colsize!(f.layout, 1, Aspect(2, 1.0))
+        # resize_to_layout!(f)
         save(basepath * "-corr.pdf", f)
     end
 
     # PCA plot
     let
-        f = Figure(size = (500, 450), fontsize = 9)
+        f = Figure(size = (400, 400), fontsize = 9)
         # Eigenvector heatmap
         pc_labels = ["PC$i\nλ=$(round(λ[i], sigdigits = 2))" for i in eachindex(λ)]
         ax = Makie.Axis(
@@ -673,25 +752,25 @@ function plot_corr_and_pca(basepath, F::AbstractMatrix; threshold = 0.4)
             # aspect = DataAspect(),
             xticks = (1:n_params, param_names),
             xticklabelrotation = π / 4,
-            xticklabelsize = 9,
+            xticklabelsize = 7,
             yticklabelsvisible = false,
             yticksvisible = false,
-            leftspinevisible = false,
+            # leftspinevisible = false,
         )
         hm = heatmap!(ax, V, colormap = :vik, colorrange = (-1, 1))
         for i in eachindex(λ), j in eachindex(λ)
             if abs(V[j, i]) >= threshold
                 text!(
                     ax, j, i,
-                    text = string(round(V[j, i], digits = 2)),
+                    text = @sprintf("%+.*f", 2, V[j, i]) |> latexstring,
                     align = (:center, :center),
-                    fontsize = 6,
+                    fontsize = 4,
                     color = :white,
                 )
             end
         end
 
-        colbar = Colorbar(f[1, 2], hm, label = "Component weight", vertical = false)
+        Colorbar(f[1, 2], hm, label = "Component weight", vertical = false)
 
         strip = Makie.Axis(f[2, 1]; width = 30, rightspinevisible = false)
 
@@ -706,19 +785,21 @@ function plot_corr_and_pca(basepath, F::AbstractMatrix; threshold = 0.4)
         textcolors = [Lab(RGB(cmap[clamp(ti, 0, 1)])).l > 60 ? :black : :white for ti in t]
         text!(
             strip, fill(0.5, n_params), 1:n_params;
-            text = pc_labels, align = (:center, :center), fontsize = 6, color = textcolors,
+            text = pc_labels, align = (:center, :center), fontsize = 5, color = textcolors,
         )
-        vlines!(strip, 1.0; color = :white, linewidth = 1)
         hlines!(strip, 1.5:1:(n_params - 0.5); color = :white, linewidth = 0.5)
         hlines!(ax, 1.5:1:(n_params - 0.5); color = :white, linewidth = 0.5)
         linkyaxes!(ax, strip)
         hidedecorations!(strip)
         hideydecorations!(ax)
         Colorbar(f[2, 3], h; label = L"Fisher matrix eigenvalue $\lambda$\\ (least → most constrained)", ticks = LogTicks(range(floor.(log10.(extrema(λ)))...)))
+        if idx_split > 0
+            vlines!(ax, idx_split + 0.5; color = :black, linewidth = 1)
+        end
 
         colgap!(f.layout, 1, 0)
         colsize!(f.layout, 2, Aspect(2, 1.0))
-        resize_to_layout!(f)
+        # resize_to_layout!(f)
 
         save(basepath * "-pca.pdf", f)
     end
@@ -761,8 +842,16 @@ h = 0.6781
 zs = [2.6, 2.8, 3.0, 3.2, 3.4, 3.6]
 # zs = [2.2, 2.4, 2.6, 2.8, 3.0, 3.2, 3.4, 3.6, 3.8, 4.0, 4.2]
 # DM models
-βs = [1, 2 * 1.12, 4]
-γs = [-6, -5 / 1.12, -2]
+β_wdm = 2 * 1.12
+γ_wdm = -5 / 1.12
+βs = range(β_wdm - 2, β_wdm + 2, length = 5)
+γs = range(γ_wdm - 3, γ_wdm + 3, length = 5)
+dm_models = unique(
+    vcat(
+        [(; β, γ = γ_wdm) for β in βs],    # β varies, γ fixed
+        [(; β = β_wdm, γ) for γ in γs],    # γ varies, β fixed
+    )
+)
 scenarios = (; conservative = :conservative, moderate = :moderate, aggressive = :aggressive)
 
 # Cut in velocity space

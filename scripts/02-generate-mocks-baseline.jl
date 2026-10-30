@@ -47,7 +47,7 @@ end
 
 # %% Setup truth
 # Sherwood/DESI based
-bias_nt = (; α_β = -2.0, γ_β = -1.7, α_F = 0.022, γ_F = 6.0, α_ct = 25, γ_ct = 5.0)
+bias_nt = (; α_β = -2.0, γ_β = -1.7, α_F = 0.058, γ_F = 6.4, α_ct = 5.0, γ_ct = 6.5)
 metals_nt = METALS_BESTFIT
 hcd_nt = HCD_BESTFIT
 
@@ -128,15 +128,15 @@ let
             color = Cycled(i_z),
             linestyle = :dot
         )
-        # errorbars!(
-        #     ax1,
-        #     data_mock.qs[:, i_z],
-        #     data_mock.qs[:, i_z] .* data_mock.P[:, i_z],
-        #     data_mock.qs[:, i_z] .* data_mock.σ[:, i_z],
-        #     whiskerwidth = 3,
-        #     linewidth = 0.5,
-        #     color = :black
-        # )
+        errorbars!(
+            ax1,
+            data_mock.qs[i_z],
+            data_mock.qs[i_z] .* data_mock.flux𝐏[i_z] / π,
+            data_mock.qs[i_z] .* data_mock.σ[i_z] / π,
+            whiskerwidth = 3,
+            linewidth = 0.2,
+            color = :black
+        )
         scatter!(
             ax1,
             data_mock.qs[i_z],
@@ -174,9 +174,9 @@ let
         f[1, 1];
         yscale = log10,
         xlabel = L"k \quad \left[\mathrm{s}\,\mathrm{km}^{-1}\right]",
-        ylabel = L"k \; P_{\mathrm{1D} / \pi}(k)",
-        limits = ((0.0, 0.045), (3.0e-3, 1.0e0)),
-        yticks = LogTicks(-3:0),
+        ylabel = L"k \; P_\mathrm{1D}(k) / \pi",
+        limits = ((0.0, 0.045), (8.0e-3, 2.0e0)),
+        yticks = LogTicks(-3:1),
         yminorticksvisible = true, yminorgridvisible = true,
         yminorticks = IntervalsBetween(9),
     )
@@ -188,6 +188,15 @@ let
             qsplot[i_z] .* ps1d_plot[i_z] / π;
             color = Cycled(i_z),
             linestyle = :solid
+        )
+        errorbars!(
+            ax1,
+            data_mock_full.qs[i_z],
+            data_mock_full.qs[i_z] .* data_mock_full.flux𝐏[i_z] / π,
+            data_mock_full.qs[i_z] .* data_mock_full.σ[i_z] / π,
+            whiskerwidth = 3,
+            linewidth = 0.2,
+            color = :black
         )
         scatter!(
             ax1,
@@ -204,7 +213,7 @@ let
         ax1,
         [MarkerElement(marker = :circle, color = Cycled(i_z), strokecolor = :black, strokewidth = 0.4, markersize = 6) for (i_z, z) in Iterators.reverse(enumerate(zs_full))],
         [L"z = %$(string(z))" for z in reverse(zs_full)];
-        rowgap = 0, nbanks = 3, position = :rb, labelsize = 9, orientation = :horizontal
+        rowgap = 0, nbanks = 2, position = :lt, labelsize = 7, orientation = :horizontal, patchlabelgap = 0
     )
     # colgap!(f.layout, 5)
 
