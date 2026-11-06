@@ -46,8 +46,10 @@ function save_mock(filename, data::LymanDataModel, input::LymanFluxInput)
 end
 
 # %% Setup truth
-# Sherwood/DESI based
-bias_nt = (; α_β = -2.0, γ_β = -1.7, α_F = 0.058, γ_F = 6.4, α_ct = 5.0, γ_ct = 6.5)
+# Sherwood/DESI based: β and ct from a Sherwood fit (z = 2.6-3.6, q_max = 0.06, no contaminants) with ct fixed to (α_ct, γ_ct) = (-4, -6);
+# F from a DESI refit with these β, ct and the Chaves-Montero contaminants fixed.
+# Note: γ_ct is only mildly constrained. Sherwood prefers steeper values (free fit: -13), while DESI is consistent with any value.
+bias_nt = (; α_β = -1.6, γ_β = -1.95, α_F = 0.05775, γ_F = 6.36, α_ct = -4.0, γ_ct = -6.0)
 metals_nt = METALS_BESTFIT
 hcd_nt = HCD_BESTFIT
 

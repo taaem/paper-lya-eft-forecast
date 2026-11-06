@@ -9,8 +9,10 @@ using PDMats
 using CSV
 using ArraysOfArrays
 # Plotting
-using LaTeXStrings
+# using TeXLayout
 using MathTeXEngine
+# set_default_font_family!(:new_cm)
+using LaTeXStrings
 using CairoMakie
 using PairPlots
 using Colors
@@ -18,7 +20,6 @@ using Printf
 # Statistics
 using Turing
 using FlexiChains
-using OptimizationOptimJL
 using StatsBase
 using Distributions
 # Calculations
@@ -26,6 +27,8 @@ using ComponentArrays
 using CurveFit
 using FastInterpolations
 using Roots
+using Optimization, OptimizationOptimJL
+import DifferentiationInterface as DI
 # Main package
 using Revise
 using LoopsInTheForest
@@ -162,7 +165,7 @@ function _load_MOCK(zs, datadir; k_cuts = (1.0e-3, 2.8e-2))
     return LymanDataModel(zs, qs, P, σ, Σ, F̄s), fluxinput
 end
 
-function scale_mock(data::LymanDataModel, scale = 0.5)
+function scale_mock(data::LymanDataModel, scale = forecast_factor)
     return LymanDataModel(data.zs, data.qs, data.flux𝐏, sqrt(scale) * data.σ, scale * data.Σ, data.F̄s)
 end
 
@@ -853,6 +856,8 @@ dm_models = unique(
     )
 )
 scenarios = (; conservative = :conservative, moderate = :moderate, aggressive = :aggressive)
+# 5 year data vs 1 year data
+forecast_factor = 1 / 5
 
 # Cut in velocity space
 q_min = 1.0e-3

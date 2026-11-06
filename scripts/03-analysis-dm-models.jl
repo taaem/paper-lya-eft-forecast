@@ -26,7 +26,7 @@ results_wdm = map(scenarios) do scenario
     @info "Computing WDM-like shape for scenario = $(scenario)..."
     params = generate_model_params(fluxinput)
     prior = prior_from_scenario(scenario, params)
-    scan(data_mock, m_linear | (; β = β_wdm, γ = γ_wdm); initial_params = params, model_1D𝐏_args = (lrm,), prior = prior, find_zero_args = (; xatol = 0.01), maxiters = 50_000)
+    scan(data_mock, m_linear | (; β = β_wdm, γ = γ_wdm); initial_params = params, model_1D𝐏_args = (lrm,), prior = prior, find_zero_args = (; xatol = 0.01), maxiters = 10_000, solver = NewtonTrustRegion(initial_delta = 0.01), adtype = DI.SecondOrder(AutoForwardDiff(), AutoForwardDiff()))
 end
 
 @info "Running parameter scan for βs = $(collect(βs)), γs = $(collect(γs)), scenario = :moderate..."
@@ -35,14 +35,14 @@ results_shapes = map(dm_models) do shapeparams
     scenario = :moderate
     params = generate_model_params(fluxinput)
     prior = prior_from_scenario(scenario, params)
-    scan(data_mock, m_linear | shapeparams; initial_params = params, model_1D𝐏_args = (lrm,), prior = prior, find_zero_args = (; xatol = 0.01), maxiters = 50_000)
+    scan(data_mock, m_linear | shapeparams; initial_params = params, model_1D𝐏_args = (lrm,), prior = prior, find_zero_args = (; xatol = 0.01), maxiters = 10_000, solver = NewtonTrustRegion(initial_delta = 0.01), adtype = DI.SecondOrder(AutoForwardDiff(), AutoForwardDiff()))
 end
 
-results_forecast = let β = β_wdm, γ = γ_wdm, scenario = :moderate
-    @info "Computing forecast for (β = $(β), γ = $(γ)), scenario = $(scenario)..."
+results_forecast = map(scenarios) do scenario
+    @info "Computing forecast for (β = $(β_wdm), γ = $(γ_wdm)), scenario = $(scenario)..."
     params = generate_model_params(fluxinput)
     prior = prior_from_scenario(scenario, params)
-    scan(data_mock_forecast, m_linear | (; β, γ); initial_params = params, model_1D𝐏_args = (lrm,), prior = prior, find_zero_args = (; xatol = 0.01), maxiters = 50_000)
+    scan(data_mock_forecast, m_linear | (; β = β_wdm, γ = γ_wdm); initial_params = params, model_1D𝐏_args = (lrm,), prior = prior, find_zero_args = (; xatol = 0.001), maxiters = 10_000, solver = NewtonTrustRegion(initial_delta = 0.01), adtype = DI.SecondOrder(AutoForwardDiff(), AutoForwardDiff()))
 end
 
 # %% Save results
@@ -52,6 +52,6 @@ jldsave(
     joinpath(resultdir, "03-delta-profile.jld2");
     results_wdm = map(l1 -> map(LoopsInTheForest.slim, l1), results_wdm),
     results_shapes = map(l1 -> map(LoopsInTheForest.slim, l1), results_shapes),
-    results_forecast = LoopsInTheForest.slim.(results_forecast), parametergrid, threshold,
-    βs, γs, β_wdm, γ_wdm, dm_models,
+    results_forecast = map(l1 -> map(LoopsInTheForest.slim, l1), results_forecast),
+    parametergrid, threshold, βs, γs, β_wdm, γ_wdm, dm_models,
 )
