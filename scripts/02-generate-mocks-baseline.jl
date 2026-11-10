@@ -103,7 +103,7 @@ end
 # %% Plot of the mock 1D power spectrum
 @info "Create various plots..."
 let
-    f = Figure(size = (440, 250); fontsize = 11, palette = (color = cgrad(:batlow, length(zs); categorical = true),), linewidth = 1.0)
+    f = Figure(size = 0.9 .* (440, 250); fontsize = 11, palette = (color = cgrad(:batlow, length(zs); categorical = true),), linewidth = 1.0)
     ax1 = Makie.Axis(
         f[1, 1];
         yscale = log10,
@@ -171,7 +171,7 @@ let
     qsplot = [logrange(extrema(data_mock_full.qs[i])..., 1000) for i in eachindex(zs_full)]
     ps1d_plot = flux𝐏(data_mock_full, lyman_input; qs = qsplot)
 
-    f = Figure(size = (440, 250); fontsize = 11, palette = (color = cgrad(:batlow, length(zs_full); categorical = true),), linewidth = 1.0)
+    f = Figure(size = 0.9 .* (440, 250); fontsize = 11, palette = (color = cgrad(:batlow, length(zs_full); categorical = true),), linewidth = 1.0)
     ax1 = Makie.Axis(
         f[1, 1];
         yscale = log10,

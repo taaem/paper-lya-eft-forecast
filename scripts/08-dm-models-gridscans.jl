@@ -74,10 +74,10 @@ map(data_mock, models) do data, m
 end
 
 # %%
-αs = 1 ./ logrange(1.0e-1, 1.0e1; length = 30)
-δs = range(0.6, 1.0; length = 30)
-βs = range(0, 10, length = 20)
-γs = range(-10, 0, length = 20)
+αs = 1 ./ logrange(1.0e-1, 1.0e1; length = 50)
+δs = range(0.6, 1.0; length = 50)
+βs = range(0, 10, length = 40)
+γs = range(-10, 0, length = 40)
 pg_αδ = [(; α, δ) for α in αs, δ in δs]
 pg_βγ = [(; β, γ) for β in βs, γ in γs]
 
@@ -133,8 +133,8 @@ end
 # end
 
 # %%
-# @info "Saving results to $(joinpath(resultdir, "08-dm-mock-scan.jld2"))..."
-# @save joinpath(resultdir, "08-dm-mock-scan.jld2") results = LoopsInTheForest.slim.(results) parametergrid gs parametergrid_shapes gs_shapes results_shapes = LoopsInTheForest.slim.(results_shapes)
+@info "Saving results to $(joinpath(resultdir, "08-dm-mock-scan.jld2"))..."
+@save joinpath(resultdir, "08-dm-mock-scan.jld2") results_αδ = map(l1 -> map(l2 -> map(l3 -> LoopsInTheForest.slim.(l3), l2), l1), results_αδ) results_βγ = map(l1 -> map(l2 -> map(l3 -> LoopsInTheForest.slim.(l3), l2), l1), results_βγ) pg_αδ pg_βγ models scenarios αs δs βs γs β_wdm γ_wdm
 
 # %%
 @info "Plotting results..."
@@ -170,13 +170,28 @@ function plot_αδ!(pos, results, m = nothing; colorbar = true, legend = true, s
     cmap = cgrad(:lajolla; rev = true)
     x, y, lps = extract(results[1])
     Δχ² = -2 .* (lps .- maximum(lps))
-    hm = heatmap!(ax, 1 ./ αs, y, Δχ²; colormap = cmap, colorrange = (0.0, 20), highclip = last(Makie.to_colormap(cgrad(:lajolla; rev = true))))
-    colorbar && Colorbar(g[1, 2], hm; label = L"\Delta \chi^2", labelsize = 11, ticklabelsize = 9)
-    contour!(ax, 1 ./ αs, y, Δχ²; levels = levels, labels = level_labels, labelformatter = (l) -> names[argmin(abs.(levels .- l))], color = levelcolors)
+    x, y, Δχ² = let
+        _x = logrange(extrema(x)..., length = 500)
+        _y = range(extrema(y)..., length = 500)
+        _Δχ² = cubic_interp((1 ./ αs, δs), Δχ², Iterators.product(_x, _y) |> collect)
+        _x, _y, _Δχ²
+    end
+    Δχ² = mapwindow(median, Δχ², (49, 49))
+    hm = heatmap!(ax, x, y, Δχ²; rasterize = true, colormap = cmap, colorrange = (0, 10), highclip = last(Makie.to_colormap(cgrad(:lajolla; rev = true))))
+
+    colorbar && Colorbar(g[1, 2], hm; label = L"\Delta \chi^2", labelsize = 11, ticklabelsize = 9, ticks = ([0, levels[1], 5, levels[2], 10], ["0", "1σ", "5", "2σ", "10"]))
+    contour!(ax, x, y, Δχ²; levels = levels, labels = level_labels, labelformatter = (l) -> names[argmin(abs.(levels .- l))], color = levelcolors)
 
     x, y, lps = extract(results[2])
     Δχ² = -2 .* (lps .- maximum(lps))
-    contour!(ax, 1 ./ αs, y, Δχ²; levels = levels, color = levelcolors, linestyle = :dash)
+    x, y, Δχ² = let
+        _x = logrange(extrema(x)..., length = 500)
+        _y = range(extrema(y)..., length = 500)
+        _Δχ² = cubic_interp((1 ./ αs, δs), Δχ², Iterators.product(_x, _y) |> collect)
+        _x, _y, _Δχ²
+    end
+    Δχ² = mapwindow(median, Δχ², (49, 49))
+    contour!(ax, x, y, Δχ²; levels = levels, color = levelcolors, linestyle = :dash)
 
     showΛCDM && hlines!(ax, [1]; color = limitcolors.λcdm, linewidth = 2)
     showΛCDM && ylims!(ax, (1.005, minimum(δs)))
@@ -208,12 +223,26 @@ function plot_βγ!(pos, results, m = nothing; colorbar = true, legend = true, l
     cmap = cgrad(:lajolla; rev = true)
     x, y, lps = extract(results[1])
     Δχ² = -2 .* (lps .- maximum(lps))
-    hm = heatmap!(ax, x, y, Δχ²; colormap = cmap, colorrange = (0.0, 20), highclip = last(Makie.to_colormap(cgrad(:lajolla; rev = true))))
+    x, y, Δχ² = let
+        _x = range(extrema(x)..., length = 500)
+        _y = range(extrema(y)..., length = 500)
+        _Δχ² = cubic_interp((x, y), Δχ², Iterators.product(_x, _y) |> collect)
+        _x, _y, _Δχ²
+    end
+    Δχ² = mapwindow(median, Δχ², (49, 49))
+    hm = heatmap!(ax, x, y, Δχ²; rasterize = true, colormap = cmap, colorrange = (0.0, 20), highclip = last(Makie.to_colormap(cgrad(:lajolla; rev = true))))
     contour!(ax, x, y, Δχ²; levels = levels, labels = level_labels, labelformatter = (l) -> names[argmin(abs.(levels .- l))], color = levelcolors)
     colorbar && Colorbar(g[1, 2], hm; label = L"\Delta \chi^2", labelsize = 11, ticklabelsize = 9)
 
     x, y, lps = extract(results[2])
     Δχ² = -2 .* (lps .- maximum(lps))
+    x, y, Δχ² = let
+        _x = range(extrema(x)..., length = 500)
+        _y = range(extrema(y)..., length = 500)
+        _Δχ² = cubic_interp((x, y), Δχ², Iterators.product(_x, _y) |> collect)
+        _x, _y, _Δχ²
+    end
+    Δχ² = mapwindow(median, Δχ², (49, 49))
     contour!(ax, x, y, Δχ²; levels = levels, color = levelcolors, linestyle = :dash)
 
     line_c, line_λ = if showlimits
@@ -245,11 +274,11 @@ let
     hidexdecorations!(panels_αδ[2][2])
     hidexdecorations!(panels_αδ[1][1], ticks = false, minorticks = false, ticklabels = false)
     linkaxes!(panels_αδ[1][1], panels_αδ[2][1])
-    panels_βγ = [plot_βγ!(f[i, 2], results[1], models[1]; colorbar = false, legend = false, level_labels = false) for (i, results) in enumerate(results_βγ) ]
+    panels_βγ = [plot_βγ!(f[i, 2], results[1], models[1]; colorbar = false, legend = false, level_labels = false, showlimits = true) for (i, results) in enumerate(results_βγ) ]
     linkaxes!(panels_βγ[1][1], panels_βγ[2][1])
     hidexdecorations!(panels_βγ[1][1], ticks = false, minorticks = false, ticklabels = false)
     foreach(((i, (scenario, _)),) -> Label(f[i, 0], text = titlecase("$scenario"), font = :bold, tellheight = false, rotation = π / 2), enumerate(scenarios))
-    Colorbar(f[1:2, 3], panels_αδ[1][3]; label = L"\Delta \chi^2", labelsize = 11, ticklabelsize = 9)
+    Colorbar(f[1:2, 3], panels_αδ[1][3]; label = L"\Delta \chi^2", labelsize = 11, ticklabelsize = 9, ticks = ([0, levels[1], 5, levels[2], 10], ["0", rich("1𝜎"; color = levelcolors[1], font = :bold), "5", rich("2𝜎"; color = levelcolors[2], font = :bold), "10"]))
     dash_entry = [
         LineElement(color = levelcolors[1], linestyle = :dash, points = Point2f[(0, 0.65), (1, 0.65)]),
         LineElement(color = levelcolors[2], linestyle = :dash, points = Point2f[(0, 0.35), (1, 0.35)]),

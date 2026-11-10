@@ -66,7 +66,7 @@ let
     m_bf = (model | mle.params)()
     ps1deft = flux𝐏(data, m_bf; qs = qsplot)
 
-    f = Figure(size = (440, 250); fontsize = 11, palette = (color = cgrad(:batlow, length(zs); categorical = true),))
+    f = Figure(size = 0.9 .* (440, 250); fontsize = 11, palette = (color = cgrad(:batlow, length(zs); categorical = true),))
     ax = Makie.Axis(
         f[1, 1];
         yscale = log10,
@@ -104,7 +104,7 @@ let
     end
     axislegend(
         ax, entries, [L"z = %$(string(z))" for z in reverse(zs)];
-        rowgap = 0, nbanks = 2, position = :lt, labelsize = 9, orientation = :horizontal
+        rowgap = 0, nbanks = 2, position = :rb, labelsize = 9, orientation = :horizontal
     )
     save(joinpath(resultdir, "01-sherwood-ps1d.pdf"), f; backend = CairoMakie, pt_per_unit = 1.0)
     f

@@ -17,6 +17,7 @@ using CairoMakie
 using PairPlots
 using Colors
 using Printf
+using ImageFiltering
 # Statistics
 using Turing
 using FlexiChains
@@ -741,6 +742,7 @@ function plot_corr_and_pca(basepath, F::AbstractMatrix; threshold = 0.4, idx_spl
             vlines!(ax, idx_split + 0.5; color = :black, linewidth = 1)
         end
         colsize!(f.layout, 1, Aspect(2, 1.0))
+        resize_to_layout!(f)
         # resize_to_layout!(f)
         save(basepath * "-corr.pdf", f)
     end
@@ -802,7 +804,7 @@ function plot_corr_and_pca(basepath, F::AbstractMatrix; threshold = 0.4, idx_spl
 
         colgap!(f.layout, 1, 0)
         colsize!(f.layout, 2, Aspect(2, 1.0))
-        # resize_to_layout!(f)
+        resize_to_layout!(f)
 
         save(basepath * "-pca.pdf", f)
     end

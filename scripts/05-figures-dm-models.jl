@@ -35,7 +35,7 @@ end
 
 @info "Creating plots..."
 let
-    f = Figure(size = (0.9 * 440, 250); fontsize = 11)
+    f = Figure(size = 0.9 .* (440, 250); fontsize = 11)
     res = results_wdm
 
     ax = Makie.Axis(
@@ -98,7 +98,7 @@ end
 
 # %% Plot different shapes
 let
-    f = Figure(size = (440, 360); fontsize = 11)
+    f = Figure(size = (0.9 * 440, 320); fontsize = 11)
 
     ax = Makie.Axis(
         f[1, 1];
@@ -186,13 +186,13 @@ let
         plot_eft,
         [@sprintf("β = %+.2f", β) |> latexstring for β in βs],
         @sprintf("γ = %+.2f", γ_wdm) |> latexstring,
-        nbanks = 1, orientation = :vertical, labelsize = 9, tellheight = true, tellwidth = true, rowgap = 0
+        nbanks = 1, orientation = :vertical, labelsize = 9, tellheight = true, tellwidth = true, rowgap = -5
     )
     Legend(
         f[2, 2], plot_eft2,
         [@sprintf("γ = %+.2f", γ) |> latexstring for γ in γs],
         @sprintf("β = %+.2f", β_wdm) |> latexstring;
-        nbanks = 1, orientation = :vertical, labelsize = 9, tellheight = true, tellwidth = true, rowgap = 0
+        nbanks = 1, orientation = :vertical, labelsize = 9, tellheight = true, tellwidth = true, rowgap = -5
     )
 
     linkxaxes!(ax, ax2)
@@ -203,7 +203,7 @@ end
 
 # %% Plot forecast
 let
-    f = Figure(size = (0.8 * 440, 250); fontsize = 11)
+    f = Figure(size = (0.9 * 440, 250); fontsize = 11)
 
     axs = map(1:2) do i
         ax = Makie.Axis(

@@ -67,7 +67,7 @@ eft_results = jldopen(joinpath(resultdir, "03-delta-profile.jld2"))["results_wdm
 # %% Plot (same as before)
 @info "Plotting results..."
 let
-    f = Figure(size = (0.8 * 440, 280); fontsize = 11)
+    f = Figure(size = 0.9 .* (440, 280); fontsize = 11)
     ax = Makie.Axis(
         f[1, 1];
         xscale = log10,
@@ -150,7 +150,7 @@ end
 
 # %% DESI covariance
 let
-    f = Figure(size = (440, 280); fontsize = 11)
+    f = Figure(size = 0.9 .* (440, 280); fontsize = 11)
     ax = Makie.Axis(
         f[1, 1];
         xscale = log10,
