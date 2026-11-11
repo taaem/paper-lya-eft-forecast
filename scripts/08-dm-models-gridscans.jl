@@ -139,7 +139,7 @@ end
 # %%
 @info "Plotting results..."
 levels = [quantile(Chisq(2), 0.6827), quantile(Chisq(2), 0.945)]
-names = ["1σ", "2σ"]
+levelnames = ["1σ", "2σ"]
 levelcolors = [:teal, :indigo]
 levels_forecast = forecast_factor * levels
 limitcolors = (; λcdm = :dodgerblue, constant = :violetred)
@@ -180,7 +180,7 @@ function plot_αδ!(pos, results, m = nothing; colorbar = true, legend = true, s
     hm = heatmap!(ax, x, y, Δχ²; rasterize = true, colormap = cmap, colorrange = (0, 10), highclip = last(Makie.to_colormap(cgrad(:lajolla; rev = true))))
 
     colorbar && Colorbar(g[1, 2], hm; label = L"\Delta \chi^2", labelsize = 11, ticklabelsize = 9, ticks = ([0, levels[1], 5, levels[2], 10], ["0", "1σ", "5", "2σ", "10"]))
-    contour!(ax, x, y, Δχ²; levels = levels, labels = level_labels, labelformatter = (l) -> names[argmin(abs.(levels .- l))], color = levelcolors)
+    contour!(ax, x, y, Δχ²; levels = levels, labels = level_labels, labelformatter = (l) -> levelnames[argmin(abs.(levels .- l))], color = levelcolors)
 
     x, y, lps = extract(results[2])
     Δχ² = -2 .* (lps .- maximum(lps))
@@ -231,7 +231,7 @@ function plot_βγ!(pos, results, m = nothing; colorbar = true, legend = true, l
     end
     Δχ² = mapwindow(median, Δχ², (49, 49))
     hm = heatmap!(ax, x, y, Δχ²; rasterize = true, colormap = cmap, colorrange = (0.0, 20), highclip = last(Makie.to_colormap(cgrad(:lajolla; rev = true))))
-    contour!(ax, x, y, Δχ²; levels = levels, labels = level_labels, labelformatter = (l) -> names[argmin(abs.(levels .- l))], color = levelcolors)
+    contour!(ax, x, y, Δχ²; levels = levels, labels = level_labels, labelformatter = (l) -> levelnames[argmin(abs.(levels .- l))], color = levelcolors)
     colorbar && Colorbar(g[1, 2], hm; label = L"\Delta \chi^2", labelsize = 11, ticklabelsize = 9)
 
     x, y, lps = extract(results[2])

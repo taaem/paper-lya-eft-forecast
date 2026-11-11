@@ -45,7 +45,7 @@ results = map(scenarios) do scenario
 
     scan = LineScan(parametergrid, (lp, lp_ref) -> LoopsInTheForest.score_sqrtΔχ²(lp, lp_ref; offset = threshold), A42())
 
-    scan(nothing, model; find_zero_args = (; xatol = 0.01), estimator = MLE())
+    scan(nothing, model; find_zero_args = (; xatol = 0.001), estimator = MLE())
 end
 
 results_desi = let
@@ -55,7 +55,7 @@ results_desi = let
 
     scan = LineScan(parametergrid, (lp, lp_ref) -> LoopsInTheForest.score_sqrtΔχ²(lp, lp_ref; offset = threshold), A42())
 
-    scan(nothing, model; find_zero_args = (; xatol = 0.01))
+    scan(nothing, model; find_zero_args = (; xatol = 0.001), estimator = MLE())
 end
 
 
@@ -112,7 +112,7 @@ let
         # Limit curves
         lines!(ax, ks_fg, 1 .- δs_itp(ks_fg); color = color, linestyle = :solid, linewidth = 1.5)
         # Construct Legend Element manually
-        band_line = LineElement(; linestyle = :solid, color = color, points = Point2f[(0, 1.0), (1, 1.0)])
+        band_line = LineElement(; linestyle = :solid, color = color, points = Point2f[(0, 0), (1, 0)])
 
         [p_band, band_line]
     end
@@ -131,7 +131,7 @@ let
         # Limit curves
         lines!(ax, ks_fg, 1 .- δs_itp(ks_fg); color = color, linestyle = :solid, linewidth = 1.5)
         # Construct Legend Element manually
-        band_line = LineElement(; linestyle = :solid, color = color, points = Point2f[(0, 1.0), (1, 1.0)])
+        band_line = LineElement(; linestyle = :solid, color = color, points = Point2f[(0, 0), (1, 0)])
 
         [p_band, band_line]
     end

@@ -579,19 +579,28 @@ function sample_from_planck(θ, run_run = false)
     return df
 end
 
-function compressed_parameters_for_planck(samples, lrm, transfer_square, fid_compressed, compressed_covariance = get_DESI_compressed_covariance())
-    vars = [:Aₛ1e9, :nₛ, :αₛ, :βₛ]
+function compressed_parameters_for_planck(samples, lrm, transfer_square, fid_compressed, compressed_covariance = get_DESI_compressed_covariance(); runrun = true)
+    vars = runrun ? [:Aₛ1e9, :nₛ, :αₛ, :βₛ] : [:Aₛ1e9, :nₛ, :αₛ]
     dist = MvNormal([fid_compressed[1], fid_compressed[2]], compressed_covariance)
-    return DataFrames.select(
-        samples, :, vars => ByRow(
-            (Aₛ1e9, nₛ, αₛ, βₛ) -> let
-                _pslin = (model_lin𝐏_ΛαβCDM(transfer_square) | (; Aₛ1e9 = Aₛ1e9 * 1.0e-9, nₛ, αₛ, βₛ))()
-                _compressed_params = extract_compressed_parameters(_pslin, lrm)
-                _δ = _compressed_params .- fid_compressed
-                loglikelihood(dist, [_compressed_params[1], _compressed_params[2]]), _δ[1], _δ[2]
+    return runrun ? DataFrames.select(
+            samples, :, vars => ByRow(
+                (Aₛ1e9, nₛ, αₛ, βₛ) -> let
+                    _pslin = (model_lin𝐏_ΛαβCDM(transfer_square) | (; Aₛ1e9 = Aₛ1e9 * 1.0e-9, nₛ, αₛ, βₛ))()
+                    _compressed_params = extract_compressed_parameters(_pslin, lrm)
+                    _δ = _compressed_params .- fid_compressed
+                    loglikelihood(dist, [_compressed_params[1], _compressed_params[2]]), _δ[1], _δ[2]
             end
-        ) => [:loglikelihood, :δΔ2star, :δnstar]
-    )
+            ) => [:loglikelihood, :δΔ2star, :δnstar]
+        ) : DataFrames.select(
+            samples, :, vars => ByRow(
+                (Aₛ1e9, nₛ, αₛ) -> let
+                    _pslin = (model_lin𝐏_ΛαβCDM(transfer_square) | (; Aₛ1e9 = Aₛ1e9 * 1.0e-9, nₛ, αₛ, βₛ = 0.0))()
+                    _compressed_params = extract_compressed_parameters(_pslin, lrm)
+                    _δ = _compressed_params .- fid_compressed
+                    loglikelihood(dist, [_compressed_params[1], _compressed_params[2]]), _δ[1], _δ[2]
+            end
+            ) => [:loglikelihood, :δΔ2star, :δnstar]
+        )
 end
 
 

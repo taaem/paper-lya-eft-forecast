@@ -11,6 +11,15 @@ data_mock_forecast = scale_mock(data_mock)
 @info "Extracting transfer function from linear power spectrum..."
 transfer_square = CLASS.get_matter_transfer_square(collect(kslin), Aₛ, nₛ; cl = cl)
 
+# %% Compute Fisher matrix w/ running
+@info "Computing Fisher matrix w/ running..."
+m_run = model_flux𝐏(data_mock; model_1D𝐏 = model_1D𝐏(model_lin𝐏_ΛαβCDM(transfer_square), lrm)) | (; βₛ = 0.0)
+params_run = merge((; Aₛ1e9 = Aₛ * 1.0e9, nₛ = nₛ, αₛ = αₛ), generate_model_params(fluxinput))
+F_run = fishermatrix(m_run, params_run)
+
+@info "Saving to $(joinpath(resultdir, "04-fisher-run.jld2"))..."
+@save joinpath(resultdir, "04-fisher-run.jld2") F = F_run params = params_run
+
 # %% Compute Fisher matrix w/ running of running
 @info "Computing Fisher matrix w/ running of running..."
 m_run_run = model_flux𝐏(data_mock; model_1D𝐏 = model_1D𝐏(model_lin𝐏_ΛαβCDM(transfer_square), lrm))

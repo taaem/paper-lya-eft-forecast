@@ -137,7 +137,14 @@ let
         δs_itp = pchip_interp(ks, reverse(δs))
 
         # Limit curves
-        lines!(ax, ks_fg, 1 .- δs_itp.(ks_fg); color = Makie.ColorSchemes.nuuk10[2 * i - 1], linewidth = 1.5)
+        if β == β_wdm
+            p = lines!(ax, ks_fg, 1 .- δs_itp.(ks_fg); color = :blueviolet, linewidth = 1.5, linestyle = :dash)
+            translate!(p, 0, 0, 100)
+            p
+        else
+            idx = β < β_wdm ? i + 2 : i + 1
+            lines!(ax, ks_fg, 1 .- δs_itp.(ks_fg); color = cgrad(:Blues_6; categorical = true)[idx], linewidth = 1)
+        end
     end
 
     ax2 = Makie.Axis(
@@ -178,7 +185,14 @@ let
         δs_itp = pchip_interp(ks, reverse(δs))
 
         # Limit curves
-        lines!(ax2, ks_fg, 1 .- δs_itp.(ks_fg); color = Makie.ColorSchemes.bamako10[2 * i - 1], linewidth = 1.5)
+        if γ == γ_wdm
+            p = lines!(ax2, ks_fg, 1 .- δs_itp.(ks_fg); color = :blueviolet, linewidth = 1.5, linestyle = :dash)
+            translate!(p, 0, 0, 100)
+            p
+        else
+            idx = γ < γ_wdm ? i + 2 : i + 1
+            lines!(ax2, ks_fg, 1 .- δs_itp.(ks_fg); color = cgrad(:Oranges_6; categorical = true)[idx], linewidth = 1)
+        end
     end
 
     Legend(
@@ -290,11 +304,15 @@ let
         lines!(ax, kslin, T_αβγδ.(kslin, α, β_wdm, γ_wdm, δ) .^ 2; linewidth = 1, label = L"\alpha = %$(@sprintf(\"%1.2f\",α)),\; \delta = %$(@sprintf(\"%1.2f\", δ))")
         # end
     end
+    text!(
+        ax, 0, 0,
+        text = L"\mathbf{𝜷 = %$(round(β_wdm; sigdigits = 3)), \; 𝜸 = %$(round(γ_wdm; sigdigits = 3))}",
+        fontsize = 11, space = :relative, offset = (3, 0.5), align = (:left, :bottom)
+    )
     Legend(
-        f[1, 1],
-        ax, L"\mathbf{𝜷 = %$(round(β_wdm; sigdigits = 3)), \; 𝜸 = %$(round(γ_wdm; sigdigits = 3))}";
-        position = :lb, nbanks = 4, labelsize = 6, titlesize = 9, titlegap = 0, colgap = 5, rowgap = -5, orientation = :horizontal,
-        padding = (6, 6, 0, 6), framevisible = false
+        f[1, 1], ax;
+        nbanks = 4, labelsize = 6, colgap = 5, rowgap = -5, orientation = :horizontal,
+        padding = (6, 6, 0, 6), framevisible = false, position = :cb, tellheight = true, valign = :bottom
     )
 
     axβγ = Makie.Axis(
@@ -313,29 +331,36 @@ let
 
     α = 1 / 2
     δ = 0.7
-    for (i, β) in enumerate(βs)
-        β == β_wdm && continue
+    elements_β = map(enumerate(filter(!=(β_wdm), βs))) do (i, β)
+        label = L"\beta = %$(@sprintf(\"%1.2f\",β)),\; \gamma = %$(@sprintf(\"%1.2f\", γ_wdm))"
         lines!(
-            axβγ, kslin, T_αβγδ.(kslin, α, β, γ_wdm, δ) .^ 2; linewidth = 1,
-            label = L"\beta = %$(@sprintf(\"%1.2f\",β)),\; \gamma = %$(@sprintf(\"%1.2f\", γ_wdm))",
-            color = cgrad(:Blues_6; categorical = true)[i + 1]
-        )
+                axβγ, kslin, T_αβγδ.(kslin, α, β, γ_wdm, δ) .^ 2; linewidth = 1,
+                label = label,
+                color = cgrad(:Blues_6; categorical = true)[i + 2]
+            ), label
     end
-    for (i, γ) in enumerate(γs)
-        γ == γ_wdm && continue
+    elements_γ = map(enumerate(filter(!=(γ_wdm), γs))) do (i, γ)
+        label = L"\beta = %$(@sprintf(\"%1.2f\",β_wdm)),\; \gamma = %$(@sprintf(\"%1.2f\", γ))"
         lines!(
-            axβγ, kslin, T_αβγδ.(kslin, α, β_wdm, γ, δ) .^ 2; linewidth = 1,
-            label = L"\beta = %$(@sprintf(\"%1.2f\",β_wdm)),\; \gamma = %$(@sprintf(\"%1.2f\", γ))",
-            color = cgrad(:Oranges_6; categorical = true)[i + 1]
-        )
+                axβγ, kslin, T_αβγδ.(kslin, α, β_wdm, γ, δ) .^ 2; linewidth = 1,
+                label = label,
+                color = cgrad(:Oranges_6; categorical = true)[i + 2]
+            ), label
     end
-    lines!(axβγ, kslin, T_αβγδ.(kslin, α, β_wdm, γ_wdm, δ) .^ 2; linewidth = 1, color = :black, linestyle = :dash)
+    element_wdm = (lines!(axβγ, kslin, T_αβγδ.(kslin, α, β_wdm, γ_wdm, δ) .^ 2; linewidth = 1.5, color = :blueviolet, linestyle = :dash), L"\beta = %$(@sprintf(\"%1.2f\",β_wdm)),\; \gamma = %$(@sprintf(\"%1.2f\", γ_wdm))")
 
+    text!(
+        axβγ, 0, 0,
+        text = L"\mathbf{𝜶 = %$(round(α; sigdigits = 3)), \; 𝜹 = %$(round(δ; sigdigits = 3))}";
+        fontsize = 11, space = :relative, offset = (3, 0.5), align = (:left, :bottom)
+    )
     Legend(
         f[1, 2],
-        axβγ, L"\mathbf{𝜶 = %$(round(α; sigdigits = 3)), \; 𝜹 = %$(round(δ; sigdigits = 3))}";
-        position = :lb, nbanks = 4, labelsize = 6, titlesize = 9, titlegap = 0, colgap = 5, rowgap = -5, orientation = :horizontal,
-        padding = (6, 6, 0, 6), framevisible = false
+        [[element_wdm |> first], Iterators.flatten(zip(elements_β, elements_γ)) .|> first],
+        [[element_wdm |> last], Iterators.flatten(zip(elements_β, elements_γ)) .|> last],
+        [nothing, nothing];
+        position = :lb, nbanks = 2, labelsize = 6, colgap = 5, rowgap = -5, orientation = :vertical,
+        padding = (6, 6, 0, -6), margin = (0, 0, 0, 0), framevisible = false, groupgap = 0, titlegap = -5, tellheight = true
     )
     rowgap!(f.layout, 5)
     save(joinpath(resultdir, "05-example-ps-suppression.pdf"), f; backend = CairoMakie, pt_per_unit = 1)

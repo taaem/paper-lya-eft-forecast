@@ -16,6 +16,10 @@ F_run_run = jldopen(joinpath(resultdir, "04-fisher-run-run.jld2"))["F"]
 params_run_run = jldopen(joinpath(resultdir, "04-fisher-run-run.jld2"))["params"]
 θ_run_run = ComponentVector(params_run_run)
 
+F_run = jldopen(joinpath(resultdir, "04-fisher-run.jld2"))["F"]
+params_run = jldopen(joinpath(resultdir, "04-fisher-run.jld2"))["params"]
+θ_run = ComponentVector(params_run)
+
 F_run_run_forecast = jldopen(joinpath(resultdir, "04-fisher-run-run-forecast.jld2"))["F"]
 params_run_run_forecast = jldopen(joinpath(resultdir, "04-fisher-run-run-forecast.jld2"))["params"]
 θ_run_run_forecast = ComponentVector(params_run_run_forecast)
@@ -31,6 +35,7 @@ params_comp_fr = jldopen(joinpath(resultdir, "04-fisher-compressed-fullrange.jld
 # %% Sample Planck
 @info "Creating Planck samples for comparison..."
 df_planck_run_run = sample_from_planck(θ_run_run, true)
+df_planck_run = sample_from_planck(θ_run, false)
 
 # %% Pairplot defaults
 function series(df::DataFrame; color = :black, alpha = 1.0, label = "", linestyle = :solid, scale = 440 / 600, kwargs...)
@@ -55,10 +60,22 @@ end
 F_prior_run_run_moderate = prior_to_fisher!(copy(F_prior_run_run_conservative), prior_from_scenario(:moderate, θ_run_run))
 F_prior_run_run_aggressive = prior_to_fisher!(copy(F_prior_run_run_moderate), prior_from_scenario(:aggressive, θ_run_run))
 
+F_prior_run_conservative = let
+    prior = ComponentMatrix(zeros(size(F_run)), ComponentArrays.getaxes(F_run))
+    vars = [primvars[1:3]...]
+    cov = Symmetric(StatsBase.cov(Matrix(df_planck_run[!, vars])))
+    view(prior, vars, vars) .+= inv(cov)
+    prior_to_fisher!(prior, prior_from_scenario(:conservative, θ_run))
+end
+F_prior_run_moderate = prior_to_fisher!(copy(F_prior_run_conservative), prior_from_scenario(:moderate, θ_run))
+
 # Sample from the Fisher matrix for each scenario for the plotting
 df_run_run_conservative = sample_from_fisher(θ_run_run, F_run_run; F_prior = F_prior_run_run_conservative, vars = primvars)
 df_run_run_moderate = sample_from_fisher(θ_run_run, F_run_run; F_prior = F_prior_run_run_moderate, vars = primvars)
 df_run_run_aggressive = sample_from_fisher(θ_run_run, F_run_run; F_prior = F_prior_run_run_aggressive, vars = primvars)
+
+df_run_conservative = sample_from_fisher(θ_run, F_run; F_prior = F_prior_run_conservative, vars = primvars[1:3])
+df_run_moderate = sample_from_fisher(θ_run, F_run; F_prior = F_prior_run_moderate, vars = primvars[1:3])
 
 # Also sample from the forecast Fisher matrix for the moderate scenario using the same prior as for the moderate scenario before for the plotting
 df_run_run_moderate_forecast = sample_from_fisher(θ_run_run, F_run_run_forecast; F_prior = F_prior_run_run_moderate, vars = primvars)
@@ -111,7 +128,7 @@ let
     Legend(
         gs[1:3, length(primvars)],
         [[LineElement(; color = scenario_attrs[:moderate][:color], linewidth = 2), LineElement(; color = scenario_attrs[:forecast][:color], linewidth = 2)]],
-        [[L"𝚺_\mathrm{DESI}", L"0.5\times 𝚺_\mathrm{DESI}"]], ["EFT (Moderate)"];
+        [[L"𝚺_\mathrm{DESI}", L"%$forecast_factor\times 𝚺_\mathrm{DESI}"]], ["EFT (Moderate)"];
         tellwidth = false, tellheight = false, framevisible = false,
     )
     colsize!.(Ref(gs), 1:length(primvars), Ref(Aspect(1, 1)))
@@ -257,7 +274,7 @@ end
 
 # %% Analysis in primordial parameters using the compressed parameter approach
 @info "Comparing the compressed parameter approach with the primordial parameter approach..."
-df_planck_comp_moderate = let
+df_planck_comp_run_run_moderate = let
     cov = ComponentMatrix(
         Symmetric(inv(F_comp + prior_to_fisher!(zero(F_comp), prior_from_scenario(:moderate, θ_comp)))),
         ComponentArrays.getaxes(F_comp)
@@ -269,13 +286,33 @@ df_planck_comp_moderate = let
     )
 end
 
+df_planck_comp_run_moderate = let
+    cov = ComponentMatrix(
+        Symmetric(inv(F_comp + prior_to_fisher!(zero(F_comp), prior_from_scenario(:moderate, θ_comp)))),
+        ComponentArrays.getaxes(F_comp)
+    )[compvars, compvars]
+    # Resample the Planck posterior in the compressed parameter space to compare with the EFT posterior in the compressed parameter space
+    importance_resampling(
+        compressed_parameters_for_planck(df_planck_run, lrm, transfer_square, fiducial_compressed, cov; runrun = false);
+        n = 8_000
+    )
+end
+
 # Shift values of primordial distribution so it aligns with the mock, note that therefore the contours do _not_ resemble the ones in the original paper
 df_run_run_moderate_delta = copy(df_run_run_moderate)
+df_run_moderate_delta = copy(df_run_moderate)
 for var in primvars
-    mean_var = mean(df_planck_comp_moderate[!, var])
-    global df_planck_comp_moderate = DataFrames.select(df_planck_comp_moderate, :, var => ByRow((v) -> v - mean_var) => var)
+    mean_var = mean(df_planck_comp_run_run_moderate[!, var])
+    global df_planck_comp_run_run_moderate = DataFrames.select(df_planck_comp_run_run_moderate, :, var => ByRow((v) -> v - mean_var) => var)
     mean_var = mean(df_run_run_moderate_delta[!, var])
     global df_run_run_moderate_delta = DataFrames.select(df_run_run_moderate_delta, :, var => ByRow((v) -> v - mean_var) => var)
+    if var == :βₛ
+        continue
+    end
+    mean_var = mean(df_planck_comp_run_moderate[!, var])
+    global df_planck_comp_run_moderate = DataFrames.select(df_planck_comp_run_moderate, :, var => ByRow((v) -> v - mean_var) => var)
+    mean_var = mean(df_run_moderate_delta[!, var])
+    global df_run_moderate_delta = DataFrames.select(df_run_moderate_delta, :, var => ByRow((v) -> v - mean_var) => var)
 end
 
 let
@@ -286,7 +323,7 @@ let
 
     pairplot(
         gs[1:length(primvars), 1:length(primvars)],
-        series(df_planck_comp_moderate[!, [primvars...]]; color = Makie.ColorSchemes.batlowS[1]),
+        series(df_planck_comp_run_run_moderate[!, [primvars...]]; color = Makie.ColorSchemes.batlowS[1]),
         series(df_run_run_moderate_delta[!, [primvars...]]; color = Makie.ColorSchemes.batlowS[5]),
         labels = Dict(zip(primvars, map(latex, primvars))),
         bodyaxis = (xgridvisible = true, ygridvisible = true),
@@ -303,6 +340,30 @@ let
     f
 end
 
+let
+    scale = 440 / 600
+    f = Figure(size = (440 / scale, 440 / scale); fontsize = 11 / scale, linewidth = 1)
+
+    gs = GridLayout(f[1, 1])
+
+    pairplot(
+        gs[1:length(primvars), 1:length(primvars)],
+        series(df_planck_comp_run_moderate[!, [:Aₛ1e9, :nₛ, :αₛ]]; color = Makie.ColorSchemes.batlowS[1]),
+        series(df_run_moderate_delta[!, [:Aₛ1e9, :nₛ, :αₛ]]; color = Makie.ColorSchemes.batlowS[5]),
+        labels = Dict(zip(primvars, map(latex, primvars))),
+        bodyaxis = (xgridvisible = true, ygridvisible = true),
+        diagaxis = (xgridvisible = true, ygridvisible = true)
+    )
+    Legend(
+        gs[1, 4],
+        [[LineElement(; color = Makie.ColorSchemes.batlowS[5], linewidth = 2), LineElement(; color = Makie.ColorSchemes.batlowS[1], linewidth = 2)]],
+        [["EFT", "Compressed"]], ["Moderate"];
+        tellwidth = false, tellheight = false, position = :ct, framevisible = false, groupgap = 0,
+    )
+    colsize!.(Ref(gs), 1:2, Ref(Aspect(1, 1)))
+    save(joinpath(resultdir, "06-pairplot-primordial-compressed-comparison-running-only.pdf"), f; pt_per_unit = scale)
+    f
+end
 # %% PCA analysis in primordial parameters with running of running
 @info "PCA analysis in primordial parameters with running of running"
 plot_corr_and_pca(joinpath(resultdir, "06-run-run"), F_run_run; idx_split = 4)
