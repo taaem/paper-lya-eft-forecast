@@ -579,25 +579,25 @@ function sample_from_planck(θ, run_run = false)
     return df
 end
 
-function compressed_parameters_for_planck(samples, lrm, transfer_square, fid_compressed, compressed_covariance = get_DESI_compressed_covariance(); runrun = true)
+function compressed_parameters_for_planck(samples, lrm, transfer_square, fid_compressed, compressed_covariance = get_DESI_compressed_covariance(); runrun = true, curvature = false)
     vars = runrun ? [:Aₛ1e9, :nₛ, :αₛ, :βₛ] : [:Aₛ1e9, :nₛ, :αₛ]
-    dist = MvNormal([fid_compressed[1], fid_compressed[2]], compressed_covariance)
+    dist = curvature ? MvNormal([fid_compressed[1], fid_compressed[2], fid_compressed[3]], compressed_covariance) : MvNormal([fid_compressed[1], fid_compressed[2]], compressed_covariance)
     return runrun ? DataFrames.select(
             samples, :, vars => ByRow(
                 (Aₛ1e9, nₛ, αₛ, βₛ) -> let
-                    _pslin = (model_lin𝐏_ΛαβCDM(transfer_square) | (; Aₛ1e9 = Aₛ1e9 * 1.0e-9, nₛ, αₛ, βₛ))()
+                    _pslin = (model_lin𝐏_ΛαβCDM(transfer_square) | (; Aₛ1e9 = Aₛ1e9, nₛ, αₛ, βₛ))()
                     _compressed_params = extract_compressed_parameters(_pslin, lrm)
                     _δ = _compressed_params .- fid_compressed
-                    loglikelihood(dist, [_compressed_params[1], _compressed_params[2]]), _δ[1], _δ[2]
+                    (curvature ? loglikelihood(dist, [_compressed_params[1], _compressed_params[2], _compressed_params[3]]) : loglikelihood(dist, [_compressed_params[1], _compressed_params[2]])), _δ[1], _δ[2]
             end
             ) => [:loglikelihood, :δΔ2star, :δnstar]
         ) : DataFrames.select(
             samples, :, vars => ByRow(
                 (Aₛ1e9, nₛ, αₛ) -> let
-                    _pslin = (model_lin𝐏_ΛαβCDM(transfer_square) | (; Aₛ1e9 = Aₛ1e9 * 1.0e-9, nₛ, αₛ, βₛ = 0.0))()
+                    _pslin = (model_lin𝐏_ΛαβCDM(transfer_square) | (; Aₛ1e9 = Aₛ1e9, nₛ, αₛ, βₛ = 0.0))()
                     _compressed_params = extract_compressed_parameters(_pslin, lrm)
                     _δ = _compressed_params .- fid_compressed
-                    loglikelihood(dist, [_compressed_params[1], _compressed_params[2]]), _δ[1], _δ[2]
+                    (curvature ? loglikelihood(dist, [_compressed_params[1], _compressed_params[2], _compressed_params[3]]) : loglikelihood(dist, [_compressed_params[1], _compressed_params[2]])), _δ[1], _δ[2]
             end
             ) => [:loglikelihood, :δΔ2star, :δnstar]
         )
@@ -628,6 +628,7 @@ end
 function prior_to_fisher!(F::ComponentMatrix, prior::NamedTuple)
     for k in keys(first(ComponentArrays.getaxes(F)))
         if k in keys(prior)
+            prior[k] isa Normal || continue # Only handle Normal priors
             F[k, k] = 1 / var(prior[k])
         end
     end
@@ -704,10 +705,11 @@ function save_mode_diagnostic(filename, model, mode_result, data; description = 
 end
 
 
-function plot_corr_and_pca(basepath, F::AbstractMatrix; threshold = 0.4, idx_split = 0)
+function plot_corr_and_pca(basepath, F::AbstractMatrix; threshold = 0.4, idx_split = 0, rescale_by_corr = false)
     C = ComponentMatrix(inv(F), ComponentArrays.getaxes(F))
     σ = ComponentVector(sqrt.(diag(C)), ComponentArrays.getaxes(F)[1])
     𝒞 = ComponentMatrix(C ./ (σ * σ'), ComponentArrays.getaxes(F))
+    F = rescale_by_corr ? ComponentMatrix(Symmetric(diagm(σ) * Matrix(F) * diagm(σ)), ComponentArrays.getaxes(C)) : F
     λ, V = eigen(Matrix(F))
 
     param_names = [latex.(keys(ComponentArrays.getaxes(F)[1]))...]

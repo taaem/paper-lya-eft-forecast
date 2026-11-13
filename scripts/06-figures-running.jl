@@ -28,6 +28,10 @@ F_comp = jldopen(joinpath(resultdir, "04-fisher-compressed.jld2"))["F"]
 params_comp = jldopen(joinpath(resultdir, "04-fisher-compressed.jld2"))["params"]
 θ_comp = ComponentVector(params_comp)
 
+F_comp_curv = jldopen(joinpath(resultdir, "04-fisher-compressed-curvature.jld2"))["F"]
+params_comp_curv = jldopen(joinpath(resultdir, "04-fisher-compressed-curvature.jld2"))["params"]
+θ_comp_curv = ComponentVector(params_comp_curv)
+
 F_comp_fr = jldopen(joinpath(resultdir, "04-fisher-compressed-fullrange.jld2"))["F"]
 params_comp_fr = jldopen(joinpath(resultdir, "04-fisher-compressed-fullrange.jld2"))["params"]
 θ_comp_fr = ComponentVector(params_comp_fr)
@@ -138,16 +142,16 @@ end
 # %% Analysis for compressed parameters
 @info "Analyzing compressed parameters"
 
-default_prior_compressed = merge(default_prior(), default_prior_compressed[compvars])
-bounds_compressed = map(d -> (d.a, d.b), default_prior_compressed)
+default_prior_comp = merge(default_prior(), default_prior_compressed[compvars])
+bounds_comp = map(d -> (d.a, d.b), default_prior_comp)
 # Use the scenarios and no other external priors
 F_prior_comp_conservative = prior_to_fisher!(ComponentMatrix(zeros(size(F_comp)), ComponentArrays.getaxes(F_comp)), prior_from_scenario(:conservative, θ_comp))
 F_prior_comp_moderate = prior_to_fisher!(ComponentMatrix(zeros(size(F_comp)), ComponentArrays.getaxes(F_comp)), prior_from_scenario(:moderate, θ_comp))
 F_prior_comp_agressive = prior_to_fisher!(ComponentMatrix(zeros(size(F_comp)), ComponentArrays.getaxes(F_comp)), prior_from_scenario(:aggressive, θ_comp))
 # Sample from the Fisher matrix for each scenario for the plotting
-df_comp_conservative = sample_from_fisher(θ_comp, F_comp; F_prior = F_prior_comp_conservative, vars = keys(θ_comp), bounds = bounds_compressed)
-df_comp_moderate = sample_from_fisher(θ_comp, F_comp; F_prior = F_prior_comp_moderate, vars = keys(θ_comp), bounds = bounds_compressed)
-df_comp_agressive = sample_from_fisher(θ_comp, F_comp; F_prior = F_prior_comp_agressive, vars = keys(θ_comp), bounds = bounds_compressed)
+df_comp_conservative = sample_from_fisher(θ_comp, F_comp; F_prior = F_prior_comp_conservative, vars = keys(θ_comp), bounds = bounds_comp)
+df_comp_moderate = sample_from_fisher(θ_comp, F_comp; F_prior = F_prior_comp_moderate, vars = keys(θ_comp), bounds = bounds_comp)
+df_comp_agressive = sample_from_fisher(θ_comp, F_comp; F_prior = F_prior_comp_agressive, vars = keys(θ_comp), bounds = bounds_comp)
 
 # %% Plotting compressed parameters
 let
@@ -189,25 +193,13 @@ df_comp_desi = DataFrame(
 F_prior_comp_fr_conservative = prior_to_fisher!(ComponentMatrix(zeros(size(F_comp_fr)), ComponentArrays.getaxes(F_comp_fr)), prior_from_scenario(:conservative, params_comp))
 F_prior_comp_fr_moderate = prior_to_fisher!(ComponentMatrix(zeros(size(F_comp_fr)), ComponentArrays.getaxes(F_comp_fr)), prior_from_scenario(:moderate, params_comp))
 F_prior_comp_fr_aggressive = prior_to_fisher!(ComponentMatrix(zeros(size(F_comp_fr)), ComponentArrays.getaxes(F_comp_fr)), prior_from_scenario(:aggressive, params_comp))
-F_prior_comp_fr_fix = prior_to_fisher!(
-    ComponentMatrix(zeros(size(F_comp_fr)), ComponentArrays.getaxes(F_comp_fr)),
-    merge(
-        prior_from_scenario(:aggressive, params_comp),
-        # Effectively fix EFT bias parameters to their fiducial values
-        (;
-            α_β = Normal(params_comp_fr.α_β, 1.0e-10),
-            γ_β = Normal(params_comp_fr.γ_β, 1.0e-10),
-            α_ct = Normal(params_comp_fr.α_ct, 1.0e-10),
-            γ_ct = Normal(params_comp_fr.γ_ct, 1.0e-10),
-        )
-    )
-)
+vars_wo_fix = keys(θ_comp_fr) |> filter(vn -> !(vn in (:α_β, :γ_β, :α_ct, :γ_ct)))
 
 # Sample from the Fisher matrix for each scenario for the plotting
-df_comp_fr_conservative = sample_from_fisher(θ_comp_fr, F_comp_fr; F_prior = F_prior_comp_fr_conservative, vars = keys(θ_comp_fr), bounds = bounds_compressed)
-df_comp_fr_moderate = sample_from_fisher(θ_comp_fr, F_comp_fr; F_prior = F_prior_comp_fr_moderate, vars = keys(θ_comp_fr), bounds = bounds_compressed)
-df_comp_fr_aggressive = sample_from_fisher(θ_comp_fr, F_comp_fr; F_prior = F_prior_comp_fr_aggressive, vars = keys(θ_comp_fr), bounds = bounds_compressed)
-df_comp_fr_fix = sample_from_fisher(θ_comp_fr, F_comp_fr; F_prior = F_prior_comp_fr_fix, vars = keys(θ_comp_fr), bounds = bounds_compressed)
+df_comp_fr_conservative = sample_from_fisher(θ_comp_fr, F_comp_fr; F_prior = F_prior_comp_fr_conservative, vars = keys(θ_comp_fr), bounds = bounds_comp)
+df_comp_fr_moderate = sample_from_fisher(θ_comp_fr, F_comp_fr; F_prior = F_prior_comp_fr_moderate, vars = keys(θ_comp_fr), bounds = bounds_comp)
+df_comp_fr_aggressive = sample_from_fisher(θ_comp_fr, F_comp_fr; F_prior = F_prior_comp_fr_aggressive, vars = keys(θ_comp_fr), bounds = bounds_comp)
+df_comp_fr_fix = sample_from_fisher(θ_comp_fr[vars_wo_fix], F_comp_fr[vars_wo_fix, vars_wo_fix]; F_prior = F_prior_comp_fr_aggressive[vars_wo_fix, vars_wo_fix], vars = vars_wo_fix, bounds = bounds_comp[vars_wo_fix])
 
 # %% Plotting compressed parameters for full DESI range of data
 let
@@ -286,6 +278,18 @@ df_planck_comp_run_run_moderate = let
     )
 end
 
+df_planck_comp_curv_run_run_moderate = let
+    cov = ComponentMatrix(
+        Symmetric(inv(F_comp_curv + prior_to_fisher!(zero(F_comp_curv), prior_from_scenario(:moderate, θ_comp_curv)))),
+        ComponentArrays.getaxes(F_comp_curv)
+    )[[compvars..., :δαstar], [compvars..., :δαstar]]
+    # Resample the Planck posterior in the compressed parameter space to compare with the EFT posterior in the compressed parameter space
+    importance_resampling(
+        compressed_parameters_for_planck(df_planck_run_run, lrm, transfer_square, fiducial_compressed, cov; curvature = true);
+        n = 8_000
+    )
+end
+
 df_planck_comp_run_moderate = let
     cov = ComponentMatrix(
         Symmetric(inv(F_comp + prior_to_fisher!(zero(F_comp), prior_from_scenario(:moderate, θ_comp)))),
@@ -298,22 +302,38 @@ df_planck_comp_run_moderate = let
     )
 end
 
+df_planck_comp_curv_run_moderate = let
+    cov = ComponentMatrix(
+        Symmetric(inv(F_comp_curv + prior_to_fisher!(zero(F_comp_curv), prior_from_scenario(:moderate, θ_comp_curv)))),
+        ComponentArrays.getaxes(F_comp_curv)
+    )[[compvars..., :δαstar], [compvars..., :δαstar]]
+    # Resample the Planck posterior in the compressed parameter space to compare with the EFT posterior in the compressed parameter space
+    importance_resampling(
+        compressed_parameters_for_planck(df_planck_run, lrm, transfer_square, fiducial_compressed, cov; runrun = false, curvature = true);
+        n = 8_000
+    )
+end
+
 # Shift values of primordial distribution so it aligns with the mock, note that therefore the contours do _not_ resemble the ones in the original paper
 df_run_run_moderate_delta = copy(df_run_run_moderate)
 df_run_moderate_delta = copy(df_run_moderate)
-for var in primvars
-    mean_var = mean(df_planck_comp_run_run_moderate[!, var])
-    global df_planck_comp_run_run_moderate = DataFrames.select(df_planck_comp_run_run_moderate, :, var => ByRow((v) -> v - mean_var) => var)
-    mean_var = mean(df_run_run_moderate_delta[!, var])
-    global df_run_run_moderate_delta = DataFrames.select(df_run_run_moderate_delta, :, var => ByRow((v) -> v - mean_var) => var)
-    if var == :βₛ
-        continue
-    end
-    mean_var = mean(df_planck_comp_run_moderate[!, var])
-    global df_planck_comp_run_moderate = DataFrames.select(df_planck_comp_run_moderate, :, var => ByRow((v) -> v - mean_var) => var)
-    mean_var = mean(df_run_moderate_delta[!, var])
-    global df_run_moderate_delta = DataFrames.select(df_run_moderate_delta, :, var => ByRow((v) -> v - mean_var) => var)
-end
+# for var in primvars
+#     mean_var = mean(df_planck_comp_run_run_moderate[!, var])
+#     global df_planck_comp_run_run_moderate = DataFrames.select(df_planck_comp_run_run_moderate, :, var => ByRow((v) -> v - mean_var) => var)
+#     mean_var = mean(df_run_run_moderate_delta[!, var])
+#     global df_run_run_moderate_delta = DataFrames.select(df_run_run_moderate_delta, :, var => ByRow((v) -> v - mean_var) => var)
+#     mean_var = mean(df_planck_comp_curv_run_run_moderate[!, var])
+#     global df_planck_comp_curv_run_run_moderate = DataFrames.select(df_planck_comp_curv_run_run_moderate, :, var => ByRow((v) -> v - mean_var) => var)
+#     if var == :βₛ
+#         continue
+#     end
+#     mean_var = mean(df_planck_comp_run_moderate[!, var])
+#     global df_planck_comp_run_moderate = DataFrames.select(df_planck_comp_run_moderate, :, var => ByRow((v) -> v - mean_var) => var)
+#     mean_var = mean(df_run_moderate_delta[!, var])
+#     global df_run_moderate_delta = DataFrames.select(df_run_moderate_delta, :, var => ByRow((v) -> v - mean_var) => var)
+#     mean_var = mean(df_planck_comp_curv_run_moderate[!, var])
+#     global df_planck_comp_curv_run_moderate = DataFrames.select(df_planck_comp_curv_run_moderate, :, var => ByRow((v) -> v - mean_var) => var)
+# end
 
 let
     scale = 440 / 600
@@ -323,19 +343,20 @@ let
 
     pairplot(
         gs[1:length(primvars), 1:length(primvars)],
-        series(df_planck_comp_run_run_moderate[!, [primvars...]]; color = Makie.ColorSchemes.batlowS[1]),
-        series(df_run_run_moderate_delta[!, [primvars...]]; color = Makie.ColorSchemes.batlowS[5]),
+        series(df_planck_comp_run_run_moderate[!, [primvars...]]; color = :darkmagenta),
+        series(df_planck_comp_curv_run_run_moderate[!, [primvars...]]; color = :forestgreen),
+        series(df_run_run_moderate_delta[!, [primvars...]]; color = scenario_attrs[:moderate][:color], linestyle = scenario_attrs[:moderate][:linestyle]),
         labels = Dict(zip(primvars, map(latex, primvars))),
         bodyaxis = (xgridvisible = true, ygridvisible = true),
         diagaxis = (xgridvisible = true, ygridvisible = true)
     )
     Legend(
-        gs[1, 4],
-        [[LineElement(; color = Makie.ColorSchemes.batlowS[5], linewidth = 2), LineElement(; color = Makie.ColorSchemes.batlowS[1], linewidth = 2)]],
-        [["EFT", "Compressed"]], ["Moderate"];
+        gs[1, 3:4],
+        [LineElement(; scenario_attrs[:moderate]..., linewidth = 2), LineElement(; color = :darkmagenta, linewidth = 2), LineElement(; color = :forestgreen, linewidth = 2)],
+        ["EFT", L"Compressed $\{\Delta_\star^2, n_\star\}$", L"Compressed $\{\Delta_\star^2, n_\star, \alpha_\star\}$"];
         tellwidth = false, tellheight = false, position = :ct, framevisible = false, groupgap = 0,
     )
-    colsize!.(Ref(gs), 1:2, Ref(Aspect(1, 1)))
+    colsize!.(Ref(gs), 1:4, Ref(Aspect(1, 1)))
     save(joinpath(resultdir, "06-pairplot-primordial-compressed-comparison.pdf"), f; pt_per_unit = scale)
     f
 end
@@ -345,22 +366,24 @@ let
     f = Figure(size = (440 / scale, 440 / scale); fontsize = 11 / scale, linewidth = 1)
 
     gs = GridLayout(f[1, 1])
+    vars = [:Aₛ1e9, :nₛ, :αₛ]
 
     pairplot(
-        gs[1:length(primvars), 1:length(primvars)],
-        series(df_planck_comp_run_moderate[!, [:Aₛ1e9, :nₛ, :αₛ]]; color = Makie.ColorSchemes.batlowS[1]),
-        series(df_run_moderate_delta[!, [:Aₛ1e9, :nₛ, :αₛ]]; color = Makie.ColorSchemes.batlowS[5]),
-        labels = Dict(zip(primvars, map(latex, primvars))),
+        gs[1:length(vars), 1:length(vars)],
+        series(df_planck_comp_run_moderate[!, vars]; color = :darkmagenta),
+        series(df_planck_comp_curv_run_moderate[!, vars]; color = :forestgreen),
+        series(df_run_moderate_delta[!, vars]; color = scenario_attrs[:moderate][:color], linestyle = scenario_attrs[:moderate][:linestyle]),
+        labels = Dict(zip(vars, map(latex, vars))),
         bodyaxis = (xgridvisible = true, ygridvisible = true),
         diagaxis = (xgridvisible = true, ygridvisible = true)
     )
     Legend(
-        gs[1, 4],
-        [[LineElement(; color = Makie.ColorSchemes.batlowS[5], linewidth = 2), LineElement(; color = Makie.ColorSchemes.batlowS[1], linewidth = 2)]],
-        [["EFT", "Compressed"]], ["Moderate"];
-        tellwidth = false, tellheight = false, position = :ct, framevisible = false, groupgap = 0,
+        gs[1, 2:3],
+        [LineElement(; scenario_attrs[:moderate]..., linewidth = 2), LineElement(; color = :darkmagenta, linewidth = 2), LineElement(; color = :forestgreen, linewidth = 2)],
+        ["EFT", L"Compressed $\{\Delta_\star^2, n_\star\}$", L"Compressed $\{\Delta_\star^2, n_\star, \alpha_\star\}$"];
+        tellwidth = false, tellheight = false, position = :ct, framevisible = false, groupgap = 0, valign = :top
     )
-    colsize!.(Ref(gs), 1:2, Ref(Aspect(1, 1)))
+    colsize!.(Ref(gs), 1:3, Ref(Aspect(1, 1)))
     save(joinpath(resultdir, "06-pairplot-primordial-compressed-comparison-running-only.pdf"), f; pt_per_unit = scale)
     f
 end

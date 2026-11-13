@@ -37,8 +37,8 @@ pslin = CLASS.ps_CLASS(kslin; cl = cl)
 @info "Loading simulation data..."
 # q_max = 0.042
 data = load_data(:SHERWOOD, zs; datadir, k_cuts = (q_min, q_max))
-scale = LoopsInTheForest.PowerLawEvolution(1.2, 2.6, 3.0).(zs)
-data = LymanDataModel(data; flux𝐏 = data.flux𝐏 .* scale, σ = data.σ .* scale, Σ = PDMat(Diagonal((vecflattened(data.σ .* scale)) .^ 2)))
+scale = LoopsInTheForest.PowerLawEvolution(1.2^2, 2 * 2.6, 3.0).(zs)
+# data = LymanDataModel(data; flux𝐏 = data.flux𝐏 .* scale, σ = data.σ .* scale, Σ = PDMat(Diagonal((vecflattened(data.σ .* scale)) .^ 2)))
 
 # %% Compute 1D PS
 @info "Computing 1D power spectrum..."

@@ -263,8 +263,8 @@ let
     for i in i_zs
         lines!(
             ax3, qs,
-            first.(MetalContaminants(; f_SiIII = metals_nt.f_SiIII, f_SiII = metals_nt.f_SiII, r_SiIIa = metals_nt.r_SiIIa, r_SiII_SiIII = metals_nt.r_SiII_SiIII).(qs, data_mock.F̄s[i]))
-                .- (metals_nt.f_SiIII / (1 - data_mock.F̄s[i]))^2 .- (0.34 * metals_nt.f_SiII / (1 - (1 - data_mock.F̄s[i])))^2,
+            1.0 .+ first.(MetalContaminants(; f_SiIII = metals_nt.f_SiIII, f_SiII = metals_nt.f_SiII, r_SiIIa = metals_nt.r_SiIIa, r_SiII_SiIII = metals_nt.r_SiII_SiIII).(qs, data_mock.F̄s[i]))
+                .- first.(MetalContaminants(; f_SiIII = metals_nt.f_SiIII, f_SiII = metals_nt.f_SiII, r_SiIIa = metals_nt.r_SiIIa).(qs, data_mock.F̄s[i]));
             label = L"z = %$(zs[i])", color = colors[i]
         )
     end

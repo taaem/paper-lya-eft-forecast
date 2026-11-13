@@ -48,6 +48,14 @@ F_compressed = fishermatrix(m_compressed, params_compressed)
 @info "Saving to $(joinpath(resultdir, "04-fisher-compressed.jld2"))..."
 @save joinpath(resultdir, "04-fisher-compressed.jld2") F = F_compressed params = params_compressed
 
+# %% Compute Fisher matrix in compressed parameters with curvature
+@info "Computing Fisher matrix in compressed parameters with curvature..."
+params_compressed_curvature = merge((; δΔ2star = 0.0, δnstar = 0.0, δαstar = 0.0), generate_model_params(fluxinput))
+m_compressed_curvature = model_flux𝐏(data_mock; model_1D𝐏 = model_1D𝐏(model_lin𝐏_compressed(transfer_square, lrm, fiducial_params), lrm))
+F_compressed_curvature = fishermatrix(m_compressed_curvature, params_compressed_curvature)
+@info "Saving to $(joinpath(resultdir, "04-fisher-compressed-curvature.jld2"))..."
+@save joinpath(resultdir, "04-fisher-compressed-curvature.jld2") F = F_compressed_curvature params = params_compressed_curvature
+
 # %% Full DESI range for validation plots
 @info "Computing Fisher matrix for the full range in compressed parameters..."
 zs_fr = [2.2, 2.4, 2.6, 2.8, 3.0, 3.2, 3.4, 3.6, 3.8, 4.0, 4.2]

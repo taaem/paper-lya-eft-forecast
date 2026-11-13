@@ -10,18 +10,24 @@ data_desi_forecast = scale_mock(data_desi)
 models = [(; α = 1 / 2, β = β_wdm, γ = γ_wdm, δ = 0.7), (; α = 1 / 2, β = β_wdm, γ = γ_wdm, δ = 0.8)]
 ps1d_raw = [(model_1D𝐏(model_lin𝐏_αβγδ(pslin), lrm) | m)() for m in models]
 
-
-fluxinput = [
+fluxinput = map(models, ps1d_raw) do model, ps1d
+    mle = maximum_likelihood(
+        fix(model_flux𝐏(data_mock_ref; model_1D𝐏 = model_1D𝐏(ps1d)), generate_model_params(fluxinput_ref)[filter(k -> !(k in (:α_F,)), keys(generate_model_params(fluxinput_ref)))]),
+        LBFGS();
+        initial_params = InitFromParams(generate_model_params(fluxinput_ref)),
+        maxiters = 10_000
+    )
+    @info "Shifted" α_F = mle.params[@varname(α_F)]
     LymanFluxInput(
-        ps1d_raw[i],
+        ps1d,
         LymanBiasParameters(;
             α_β = fluxinput_ref.bias.β.α, γ_β = fluxinput_ref.bias.β.γ,
-            α_F = 1 / models[i].δ^2 * fluxinput_ref.bias.F.α, γ_F = fluxinput_ref.bias.F.γ,
+            α_F = mle.params[@varname(α_F)], γ_F = fluxinput_ref.bias.F.γ,
             α_ct = fluxinput_ref.bias.ct.α, γ_ct = fluxinput_ref.bias.ct.γ,
         ),
         fluxinput_ref.metals, fluxinput_ref.hcds
-    ) for i in eachindex(models)
-]
+    )
+end
 # Build data tuple using the DESI covariance
 data_mock = [LymanDataModel(data_desi; flux𝐏 = flux𝐏(data_desi, f)) for f in fluxinput]
 data_mock_forecast = scale_mock.(data_mock)
@@ -90,7 +96,7 @@ m = model_lin𝐏_αβγδ(pslin)
 # %%
 @info "Running parameter scan for" αs δs βs γs
 params = generate_model_params.(fluxinput)
-scenarios = (; conservative = (:conservative, MLE()), moderate = (:moderate, MAP()))
+scenarios = (; conservative = (:conservative, MAP()), moderate = (:moderate, MAP()))
 
 results_αδ = map(scenarios) do (scenario, estimator)
     @info "Computing α-δ scan" scenario estimator
@@ -138,7 +144,7 @@ end
 
 # %%
 @info "Plotting results..."
-levels = [quantile(Chisq(2), 0.6827), quantile(Chisq(2), 0.945)]
+levels = [quantile(Chisq(2), 0.6827), quantile(Chisq(2), 0.9545)]
 levelnames = ["1σ", "2σ"]
 levelcolors = [:teal, :indigo]
 levels_forecast = forecast_factor * levels
@@ -170,13 +176,15 @@ function plot_αδ!(pos, results, m = nothing; colorbar = true, legend = true, s
     cmap = cgrad(:lajolla; rev = true)
     x, y, lps = extract(results[1])
     Δχ² = -2 .* (lps .- maximum(lps))
+    Δχ² = imfilter(Δχ², Kernel.gaussian((1.0, 1.0)), "replicate")
+    Δχ² .-= minimum(Δχ²)
     x, y, Δχ² = let
-        _x = logrange(extrema(x)..., length = 500)
+        _x = logrange(extrema(1 ./ x)..., length = 500)
         _y = range(extrema(y)..., length = 500)
-        _Δχ² = cubic_interp((1 ./ αs, δs), Δχ², Iterators.product(_x, _y) |> collect)
+        _Δχ² = linear_interp((log10.(1 ./ αs), δs), Δχ², Iterators.product(log10.(_x), _y) |> collect)
         _x, _y, _Δχ²
     end
-    Δχ² = mapwindow(median, Δχ², (49, 49))
+    # Δχ² = mapwindow(median, Δχ², (25, 25))
     hm = heatmap!(ax, x, y, Δχ²; rasterize = true, colormap = cmap, colorrange = (0, 10), highclip = last(Makie.to_colormap(cgrad(:lajolla; rev = true))))
 
     colorbar && Colorbar(g[1, 2], hm; label = L"\Delta \chi^2", labelsize = 11, ticklabelsize = 9, ticks = ([0, levels[1], 5, levels[2], 10], ["0", "1σ", "5", "2σ", "10"]))
@@ -184,13 +192,15 @@ function plot_αδ!(pos, results, m = nothing; colorbar = true, legend = true, s
 
     x, y, lps = extract(results[2])
     Δχ² = -2 .* (lps .- maximum(lps))
+    Δχ² = imfilter(Δχ², Kernel.gaussian((1.0, 1.0)), "replicate")
+    Δχ² .-= minimum(Δχ²)
     x, y, Δχ² = let
-        _x = logrange(extrema(x)..., length = 500)
+        _x = logrange(extrema(1 ./ x)..., length = 500)
         _y = range(extrema(y)..., length = 500)
-        _Δχ² = cubic_interp((1 ./ αs, δs), Δχ², Iterators.product(_x, _y) |> collect)
+        _Δχ² = linear_interp((log10.(1 ./ αs), δs), Δχ², Iterators.product(log10.(_x), _y) |> collect)
         _x, _y, _Δχ²
     end
-    Δχ² = mapwindow(median, Δχ², (49, 49))
+    # Δχ² = mapwindow(median, Δχ², (25, 25))
     contour!(ax, x, y, Δχ²; levels = levels, color = levelcolors, linestyle = :dash)
 
     showΛCDM && hlines!(ax, [1]; color = limitcolors.λcdm, linewidth = 2)
@@ -223,26 +233,30 @@ function plot_βγ!(pos, results, m = nothing; colorbar = true, legend = true, l
     cmap = cgrad(:lajolla; rev = true)
     x, y, lps = extract(results[1])
     Δχ² = -2 .* (lps .- maximum(lps))
+    Δχ² = imfilter(Δχ², Kernel.gaussian((1.0, 1.0)), "replicate")
+    Δχ² .-= minimum(Δχ²)
     x, y, Δχ² = let
         _x = range(extrema(x)..., length = 500)
         _y = range(extrema(y)..., length = 500)
-        _Δχ² = cubic_interp((x, y), Δχ², Iterators.product(_x, _y) |> collect)
+        _Δχ² = linear_interp((x, y), Δχ², Iterators.product(_x, _y) |> collect)
         _x, _y, _Δχ²
     end
-    Δχ² = mapwindow(median, Δχ², (49, 49))
+    # Δχ² = mapwindow(median, Δχ², (15, 15))
     hm = heatmap!(ax, x, y, Δχ²; rasterize = true, colormap = cmap, colorrange = (0.0, 20), highclip = last(Makie.to_colormap(cgrad(:lajolla; rev = true))))
     contour!(ax, x, y, Δχ²; levels = levels, labels = level_labels, labelformatter = (l) -> levelnames[argmin(abs.(levels .- l))], color = levelcolors)
     colorbar && Colorbar(g[1, 2], hm; label = L"\Delta \chi^2", labelsize = 11, ticklabelsize = 9)
 
     x, y, lps = extract(results[2])
     Δχ² = -2 .* (lps .- maximum(lps))
+    Δχ² = imfilter(Δχ², Kernel.gaussian((1.0, 1.0)), "replicate")
+    Δχ² .-= minimum(Δχ²)
     x, y, Δχ² = let
         _x = range(extrema(x)..., length = 500)
         _y = range(extrema(y)..., length = 500)
-        _Δχ² = cubic_interp((x, y), Δχ², Iterators.product(_x, _y) |> collect)
+        _Δχ² = linear_interp((x, y), Δχ², Iterators.product(_x, _y) |> collect)
         _x, _y, _Δχ²
     end
-    Δχ² = mapwindow(median, Δχ², (49, 49))
+    # Δχ² = mapwindow(median, Δχ², (15, 15))
     contour!(ax, x, y, Δχ²; levels = levels, color = levelcolors, linestyle = :dash)
 
     line_c, line_λ = if showlimits
@@ -268,13 +282,13 @@ foreach(results_βγ, scenarios) do results, (scenario, _)
 end
 
 # %%
-let
+foreach(enumerate(models)) do (j, model)
     f = Figure(size = (440, 400); fontsize = 11)
-    panels_αδ = [plot_αδ!(f[i, 1], results[1], models[1]; colorbar = false, legend = false, showΛCDM = true, level_labels = false) for (i, results) in enumerate(results_αδ)]
+    panels_αδ = [plot_αδ!(f[i, 1], result[j], model; colorbar = false, legend = false, showΛCDM = true, level_labels = false) for (i, result) in enumerate(results_αδ)]
     hidexdecorations!(panels_αδ[2][2])
     hidexdecorations!(panels_αδ[1][1], ticks = false, minorticks = false, ticklabels = false)
     linkaxes!(panels_αδ[1][1], panels_αδ[2][1])
-    panels_βγ = [plot_βγ!(f[i, 2], results[1], models[1]; colorbar = false, legend = false, level_labels = false, showlimits = true) for (i, results) in enumerate(results_βγ) ]
+    panels_βγ = [plot_βγ!(f[i, 2], result[j], model; colorbar = false, legend = false, level_labels = false, showlimits = true) for (i, result) in enumerate(results_βγ) ]
     linkaxes!(panels_βγ[1][1], panels_βγ[2][1])
     hidexdecorations!(panels_βγ[1][1], ticks = false, minorticks = false, ticklabels = false)
     foreach(((i, (scenario, _)),) -> Label(f[i, 0], text = titlecase("$scenario"), font = :bold, tellheight = false, rotation = π / 2), enumerate(scenarios))
@@ -294,7 +308,7 @@ let
     rowgap!(f.layout, 5)
     colgap!(f.layout, 5)
     colgap!(f.layout, 2, 20)
-    save("$resultdir/08-dm-mock-scan-combined.pdf", f; backend = CairoMakie, pt_per_unit = 1.0)
+    save("$resultdir/08-dm-mock-scan-combined-δ=$(model.δ).pdf", f; backend = CairoMakie, pt_per_unit = 1.0)
     f
 end
 

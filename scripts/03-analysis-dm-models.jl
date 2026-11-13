@@ -26,7 +26,7 @@ results_wdm = map(scenarios) do scenario
     @info "Computing WDM-like shape for scenario = $(scenario)..."
     params = generate_model_params(fluxinput)
     prior = prior_from_scenario(scenario, params)
-    scan(data_mock, m_linear | (; β = β_wdm, γ = γ_wdm); initial_params = params, model_1D𝐏_args = (lrm,), prior = prior, find_zero_args = (; xatol = 0.01), maxiters = 10_000, solver = NewtonTrustRegion(initial_delta = 0.01), adtype = DI.SecondOrder(AutoForwardDiff(), AutoForwardDiff()))
+    scan(data_mock, m_linear | (; β = β_wdm, γ = γ_wdm); initial_params = params, model_1D𝐏_args = (lrm,), prior = prior, find_zero_args = (; xatol = 0.001), maxiters = 10_000, solver = NewtonTrustRegion(initial_delta = 0.01), adtype = DI.SecondOrder(AutoForwardDiff(), AutoForwardDiff()))
 end
 
 @info "Running parameter scan for βs = $(collect(βs)), γs = $(collect(γs)), scenario = :moderate..."
@@ -35,7 +35,7 @@ results_shapes = map(dm_models) do shapeparams
     scenario = :moderate
     params = generate_model_params(fluxinput)
     prior = prior_from_scenario(scenario, params)
-    scan(data_mock, m_linear | shapeparams; initial_params = params, model_1D𝐏_args = (lrm,), prior = prior, find_zero_args = (; xatol = 0.01), maxiters = 10_000, solver = NewtonTrustRegion(initial_delta = 0.01), adtype = DI.SecondOrder(AutoForwardDiff(), AutoForwardDiff()))
+    scan(data_mock, m_linear | shapeparams; initial_params = params, model_1D𝐏_args = (lrm,), prior = prior, find_zero_args = (; xatol = 0.001), maxiters = 10_000, solver = NewtonTrustRegion(initial_delta = 0.01), adtype = DI.SecondOrder(AutoForwardDiff(), AutoForwardDiff()))
 end
 
 results_forecast = map(scenarios) do scenario

@@ -48,6 +48,57 @@ results = map(scenarios) do scenario
     scan(nothing, model; find_zero_args = (; xatol = 0.001), estimator = MLE())
 end
 
+transfer_square = CLASS.get_matter_transfer_square(collect(kslin), Aₛ, nₛ; cl = cl)
+fiducial_compressed = extract_compressed_parameters(pslin, lrm)
+fiducial_params = (; Aₛ, nₛ, αₛ, Δ2star = fiducial_compressed[1], nstar = fiducial_compressed[2], αstar = fiducial_compressed[3])
+params_compressed = merge((; δΔ2star = 0.0, δnstar = 0.0, δαstar = 0.0), generate_model_params(fluxinput))
+
+model_comp = fix(model_lin𝐏_compressed(transfer_square, lrm, fiducial_params), (; δαstar = 0.0))
+# model_comp = model_lin𝐏_compressed(transfer_square, lrm, fiducial_params)
+δΔ2starrange = range(-0.2, 0.5; length = 25)
+δnstarange = range(-0.5, 0.5; length = 25)
+# δαstarrange = range(-0.5, 0.5; length = 9)
+pg_comp = [(; δΔ2star, δnstar) for δΔ2star in δΔ2starrange, δnstar in δnstarange]
+
+gs_comp = GridScan(pg_comp)
+gs_result = gs_comp(data_mock, model_comp; initial_params = params_compressed, model_1D𝐏_args = (lrm,), prior = prior_from_scenario(:moderate, params_compressed), maxiters = 10_000, estimator = MAP(), solver = NewtonTrustRegion(initial_delta = 0.01), adtype = DI.SecondOrder(AutoForwardDiff(), AutoForwardDiff()))
+
+compitp = pchip_interp((δΔ2starrange, δnstarange), map(sp -> sp.mode.lp, gs_result); extrap = Extrap(:clamp))
+
+@model function model_lin𝐏_αβγδ_compressed_scan(lin𝐏, compitp, lrm, fiducial_params)
+    # Priors on parameters
+    α ~ LogUniform(0.01, 10.0)
+    β ~ Uniform(0.5, 5.0)
+    γ ~ Uniform(-5.0, 0.0)
+    δ ~ Uniform(0.0, 1.0)
+
+    ks = logrange(minimum(lin𝐏.x), maximum(lin𝐏.x), 1000)
+    lin𝐏_mod = LogLogInterpolation(ks, lin𝐏_αβγδ.(Ref(lin𝐏), ks, α, β, γ, δ); extrap = Extrap(:extend))
+
+    # Extract the compressed parameters
+    compressed_params = extract_compressed_parameters(lin𝐏_mod, lrm)
+    Δ2star := compressed_params[1]
+    nstar := compressed_params[2]
+    αstar := compressed_params[3]
+
+    δΔ2star := Δ2star - fiducial_params[1]
+    δnstar := nstar - fiducial_params[2]
+    δαstar := αstar - fiducial_params[3]
+
+    # Likelihood
+    @addlogprob! compitp(δΔ2star, δnstar)
+end
+
+results_scan = let scenario = :moderate
+    @info "Computing scan for $(scenario)..."
+
+    model = model_lin𝐏_αβγδ_compressed_scan(pslin, compitp, lrm, fiducial_compressed) | (; β = β_wdm, γ = γ_wdm)
+
+    scan = LineScan(parametergrid, (lp, lp_ref) -> LoopsInTheForest.score_sqrtΔχ²(lp, lp_ref; offset = threshold), A42())
+
+    scan(nothing, model; find_zero_args = (; xatol = 0.001), estimator = MLE())
+end
+
 results_desi = let
     @info "Computing DESI scenario..."
 
@@ -67,7 +118,7 @@ eft_results = jldopen(joinpath(resultdir, "03-delta-profile.jld2"))["results_wdm
 # %% Plot (same as before)
 @info "Plotting results..."
 let
-    f = Figure(size = 0.9 .* (440, 280); fontsize = 11)
+    f = Figure(size = 0.9 .* (440, 300); fontsize = 11)
     ax = Makie.Axis(
         f[1, 1];
         xscale = log10,
@@ -81,7 +132,7 @@ let
         xticks = LogTicks(-1:2),
         xminorticksvisible = true, xminorgridvisible = true,
         xminorticks = IntervalsBetween(9),
-        limits = ((1.0e-1, 1.0e2), (1.0e-2, 1.0)),
+        limits = ((1.0e-1, 4.0e1), (1.0e-2, 1.0)),
     )
 
     # Add secondary axis for the corresponding α
@@ -90,22 +141,61 @@ let
         xaxisposition = :top,
         xscale = log10,
         xlabel = L"\alpha \quad \left[\mathrm{Mpc}\;h^{-1}\right]",
-        xticks = reverse([1.0e-2, 1.0e-1, 1.0e0, 1.0e1]),
+        xticks = LogTicks(-2:1),
+        xminorticksvisible = true, xminorticks = IntervalsBetween(9),
     )
     hidespines!(axtop)
     hideydecorations!(axtop)
-    xlims!(axtop, 1.0e1, 1.0e-2)
+    xlims!(axtop, 1.0e1, 1 / 40)
 
     p_star = vlines!(ax, 0.009 * lrm.velocity_conversions[zs .≈ 3.0], color = :gray, linewidth = 2, linestyle = :dot)
 
+    plot_compressed = let r = results_scan
+        color = :darkgreen
+        αs, δs, _ = extract(r)
+        ks = reverse(1 ./ αs)
+        ks_fg = logrange(extrema(ks)..., length = 1000)
+        # Smooth interpolation of the limit, no overshooting
+        δs_itp = pchip_interp(ks, reverse(δs))
+
+
+        # Fill band
+        p_band = band!(ax, ks_fg, ones(length(ks_fg)), 1 .- δs_itp(ks_fg); color = color, alpha = 0.7)
+        # Limit curves
+        lines!(ax, ks_fg, 1 .- δs_itp(ks_fg); color = color, linestyle = :solid, linewidth = 1.5)
+        # Construct Legend Element manually
+        band_line = LineElement(; linestyle = :solid, color = color, points = Point2f[(0, 0), (1, 0)])
+
+        [p_band, band_line]
+    end
+
     plot_eft = let scenario = :moderate, r = eft_results[:moderate]
-        color = Cycled(7)
+        color = scenario_attrs[scenario][:color]
 
         αs, δs, _ = extract(r)
         ks = reverse(1 ./ αs)
         ks_fg = logrange(extrema(ks)..., length = 1000)
         # Smooth interpolation of the limit, no overshooting
         δs_itp = pchip_interp(ks, reverse(δs))
+
+        # Fill band
+        p_band = band!(ax, ks_fg, ones(length(ks_fg)), 1 .- δs_itp(ks_fg); color = color, alpha = 0.7)
+        # Limit curves
+        lines!(ax, ks_fg, 1 .- δs_itp(ks_fg); color = color, linestyle = :dash, linewidth = 1.5)
+        # Construct Legend Element manually
+        band_line = LineElement(; linestyle = :dash, color = color, points = Point2f[(0, 0), (1, 0)])
+
+        [p_band, band_line]
+    end
+
+    plot_compressed_gaussian = let r = results[:moderate]
+        color = :royalblue
+        αs, δs, _ = extract(r)
+        ks = reverse(1 ./ αs)
+        ks_fg = logrange(extrema(ks)..., length = 1000)
+        # Smooth interpolation of the limit, no overshooting
+        δs_itp = pchip_interp(ks, reverse(δs))
+
 
         # Fill band
         p_band = band!(ax, ks_fg, ones(length(ks_fg)), 1 .- δs_itp(ks_fg); color = color, alpha = 0.7)
@@ -117,32 +207,16 @@ let
         [p_band, band_line]
     end
 
-    plot_compressed = let r = results[:moderate]
-        color = Cycled(4)
-        αs, δs, _ = extract(r)
-        ks = reverse(1 ./ αs)
-        ks_fg = logrange(extrema(ks)..., length = 1000)
-        # Smooth interpolation of the limit, no overshooting
-        δs_itp = pchip_interp(ks, reverse(δs))
-
-
-        # Fill band
-        p_band = band!(ax, ks_fg, ones(length(ks_fg)), 1 .- δs_itp(ks_fg); color = color, alpha = 0.7)
-        # Limit curves
-        lines!(ax, ks_fg, 1 .- δs_itp(ks_fg); color = color, linestyle = :solid, linewidth = 1.5)
-        # Construct Legend Element manually
-        band_line = LineElement(; linestyle = :solid, color = color, points = Point2f[(0, 0), (1, 0)])
-
-        [p_band, band_line]
-    end
 
     # Real legend for the curves
-    axislegend(
-        ax,
-        [p_star, plot_eft, plot_compressed],
-        [L"k_\star|_{z=3}", "EFT", "Compressed"];
-        position = :rb
+    Legend(
+        f[2, 1],
+        [p_star, plot_eft, plot_compressed, plot_compressed_gaussian],
+        [L"k_\star|_{z=3}", "EFT", "Compressed (Profile)", "Compressed (Gaussian)"];
+        orientation = :horizontal, nbanks = 2
     )
+
+    rowgap!(f.layout, 6)
 
     save(joinpath(resultdir, "07-delta-profile-compressed-comparison.pdf"), f; backend = CairoMakie, pt_per_unit = 1)
     f
@@ -164,7 +238,7 @@ let
         xticks = LogTicks(-1:2),
         xminorticksvisible = true, xminorgridvisible = true,
         xminorticks = IntervalsBetween(9),
-        limits = ((1.0e-1, 1.0e2), (1.0e-2, 1.0)),
+        limits = ((1.0e-1, 4.0e1), (1.0e-2, 1.0)),
     )
 
     # Add secondary axis for the corresponding α
@@ -173,7 +247,8 @@ let
         xaxisposition = :top,
         xscale = log10,
         xlabel = L"\alpha \quad \left[\mathrm{Mpc}\;h^{-1}\right]",
-        xticks = reverse([1.0e-2, 1.0e-1, 1.0e0, 1.0e1]),
+        xminorticksvisible = true, xminorticks = IntervalsBetween(9),
+        xticks = LogTicks(-2:1),
     )
     hidespines!(axtop)
     hideydecorations!(axtop)
