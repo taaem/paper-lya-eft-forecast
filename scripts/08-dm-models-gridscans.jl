@@ -266,7 +266,7 @@ function plot_βγ!(pos, results, m = nothing; colorbar = true, legend = true, l
         nothing, nothing
     end
 
-    truth = scatter!(ax, m.β, m.γ; color = :red, markersize = 8, marker = :star5, strokecolor = :black, strokewidth = 0.5, label = "Mock truth")
+    truth = isnothing(m) ? nothing : scatter!(ax, m.β, m.γ; color = :red, markersize = 8, marker = :star5, strokecolor = :black, strokewidth = 0.5, label = "Mock truth")
     legend && axislegend(ax; position = :rt, padding = (2, 8, 2, 2))
     legend && showlimits && Legend(g[2, 1], [line_c, line_λ], ["Constant suppression", L"\Lambda\text{CDM}"]; orientation = :horizontal)
     return (ax, hm, line_c, line_λ, truth)
