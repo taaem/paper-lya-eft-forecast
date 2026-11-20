@@ -16,8 +16,10 @@ using LaTeXStrings
 using CairoMakie
 using PairPlots
 using Colors
+using ColorSchemes
 using Printf
 using ImageFiltering
+using SpecialFunctions
 # Statistics
 using Turing
 using FlexiChains
@@ -320,7 +322,6 @@ default_prior_compressed = (;
     return lin𝐏_mod
 end
 
-
 # %% Defaults
 
 """
@@ -336,6 +337,54 @@ function get_paths(basepath; datapath = basepath)
     return resultdir, datadir
 end
 
+# %% Plotting defaults
+const PLOT_DEFAULT_WIDTH = 440
+const PLOT_DEFAULT_HEIGHT = 0.6 * PLOT_DEFAULT_WIDTH
+const PLOT_DEFAULT_COLORS = colorschemes[:tol_muted][[1, 7, 4, 8, 3, 5, 9, 2, 6]]
+const PLOT_EXCLUSION_PANEL = (; width = 190, height = 135)
+const PLOT_DEFAULT_CORNER_PANEL = 80
+
+function mytheme(; fontsize = 11)
+    size = fontsize - 1
+    tick = (;
+        tickalign = 1, ticksize = 3.5, ticklabelsize = size - 1,
+        tickwidth = 0.6, minortickalign = 1,
+        minorticksize = 2, minortickwidth = 0.5,
+        minorticksvisible = true, ticksmirrored = true, gridvisible = false,
+    )
+    ax(p) = NamedTuple(Symbol(p, k) => v for (k, v) in pairs(tick))
+    return Theme(;
+        fontsize = size,
+        size = (PLOT_DEFAULT_WIDTH, PLOT_DEFAULT_HEIGHT),
+        figure_padding = (3, 15, 3, 15),
+        rowgap = 9, colgap = 9,
+        colormap = :batlow,
+        palette = (;
+            color = PLOT_DEFAULT_COLORS,
+            patchcolor = map(c -> Makie.lerp(to_color(:white), to_color(c), 0.8f0), PLOT_DEFAULT_COLORS),
+        ),
+        Axis = (;
+            ax(:x)..., ax(:y)...,
+            spinewidth = 0.6, titlefont = :regular, titlesize = size,
+            xlabelpadding = 2, ylabelpadding = 4, # Slightly tighter than default (3, 5)
+        ),
+        Legend = (;
+            framevisible = false, framewidth = 0.6, framecolor = (:black, 0.12), labelsize = size - 1, titlesize = size - 1, titlefont = :regular,
+            patchsize = (16, size - 1), rowgap = 5, colgap = 8, titlegap = 5, padding = (4, 4, 4, 4), titlehalign = :left,
+        ),
+        Colorbar = (;
+            tickalign = 0, ticksize = 3.5, tickwidth = 0.6, spinewidth = 0.6, size = 8, ticklabelsize = size - 1,
+            labelsize = size, labelpadding = 4,
+        ),
+        Lines = (; linewidth = 1.25),
+        Scatter = (; markersize = 4, strokewidth = 0.0),
+        Errorbars = (; linewidth = 0.3, whiskerwidth = 2),
+        Band = (; cycle = [:color], alpha = 0.35),
+        Contour = (; linewidth = 1.0),
+        Text = (; fontsize = size)
+    )
+end
+
 """
     set_plot_defaults()
 
@@ -345,79 +394,46 @@ function set_plot_defaults()
     CairoMakie.activate!(type = "svg")
     set_texfont_family!(FontFamily("NewComputerModern"))
     return set_theme!(
-        merge(theme_latexfonts(), Theme(; palette = (color = Makie.categorical_colors(:batlowS, 10),), Band = (cycle = [:color],)));
-        CairoMakie = (; px_per_unit = 3)
+        merge(mytheme(), theme_latexfonts());
+        CairoMakie = (; type = "svg", px_per_unit = 3, pt_per_unit = 1)
     )
 end
 
-# PairPlots.jl formatter
-function margin_confidence_default_formatter(low, mid, high)
-    largest_error = max(abs(high), abs(low))
-    # Fallback for series with no variance
-    if largest_error == 0
-        if mid == 0
-            digits_after_dot = 0
-        else
-            digits_after_dot = max(0, 1 - round(Int, log10(abs(mid))))
-        end
-        title = @sprintf("%.*f", digits_after_dot, mid)
-        return title
-    end
+zcolor(n) = get(cgrad(:batlow), range(0, 0.8, n))
 
-    digits_after_dot = max(0, 1 - round(Int, log10(largest_error)))
-    use_scientific = digits_after_dot > 4
+lighten(c, f) = Makie.lerp(to_color(:white), to_color(c), f)
 
-    if use_scientific
-        if round(low, digits = digits_after_dot) == round(high, digits = digits_after_dot)
-            title = Makie.rich(
-                "(",
-                @sprintf("%.1f", mid * 10^(digits_after_dot - 1)),
-                " ± ",
-                @sprintf("%.1f", high * 10^(digits_after_dot - 1)),
-                ") × 10",
-                Makie.superscript(@sprintf("-%d", digits_after_dot - 1))
-            )
-        else
-            title = Makie.rich(
-                "( ",
-                @sprintf("%.1f", mid * 10^(digits_after_dot - 1)),
-                Makie.left_subsup(
-                    @sprintf("-%.1f", low * 10^(digits_after_dot - 1)),
-                    @sprintf("+%.1f", high * 10^(digits_after_dot - 1))
-                ),
-                " ) × 10",
-                Makie.superscript(@sprintf("-%d", digits_after_dot - 1))
-            )
-        end
-    else
-        if round(low, digits = digits_after_dot) == round(high, digits = digits_after_dot)
-            title = Makie.rich(
-                @sprintf("%.*f", digits_after_dot, mid),
-                " ± ",
-                @sprintf("%.*f", digits_after_dot, high),
-            )
-        else
-            title = Makie.rich(
-                @sprintf("%.*f", digits_after_dot, mid),
-                Makie.left_subsup(
-                    @sprintf("−%.*f", digits_after_dot, low),
-                    @sprintf("+%.*f", digits_after_dot, high),
-                )
-            )
+# Contour levels: 2D credible regions (GetDist convention), 1σ full 2σ lightened by CONTOUR_LIGHTENING.
+const CONTOUR_SIGMAS = (1, 2)
+const CONTOUR_SIGMAS_STRINGS = [L"1\,\sigma", L"2\,\sigma"]
+const CONTOUR_LIGHTENING = 0.3
+contour_sigma(n) = sqrt(-2 * log(erfc(n / √2)))
+
+const REFERENCE_ALPHA = 0.85
+fills(df, c, sigma; alpha = REFERENCE_ALPHA) = PairPlots.Series(df; color = c) => (
+    PairPlots.Contourf(sigmas = [contour_sigma(sigma)], bandwidth = 2.5, color = findfirst(≈(sigma), CONTOUR_SIGMAS) == 1 ? c : lighten(c, CONTOUR_LIGHTENING), alpha = alpha),
+)
+# Theme line width for the 1σ contour; the 2σ contour is dashed and thinner, so it stays secondary
+const PAIRPLOT_LINEWIDTH = 0.65
+# const OUTER_CONTOUR_SCALE = 0.65
+outlines(df, c; sigmas = [2], textcolor = c, linecolor = c, linewidth = PAIRPLOT_LINEWIDTH, alpha = REFERENCE_ALPHA, linestyle = :solid) = PairPlots.Series(df; color = c) => (
+    PairPlots.Contour(sigmas = contour_sigma.(sigmas), bandwidth = 2.5, color = linecolor, linewidth = linewidth, alpha = alpha, linestyle = linestyle),
+    PairPlots.MarginDensity(bandwidth = 2.5, color = linecolor, linestyle = linestyle),
+    PairPlots.MarginQuantileText(fontsize = 9, color = textcolor),
+)
+
+# Makie's rich-text layout uses a fixed 20-unit line spacing (TODO in Makie's text.jl);
+# use lineheight × fontsize instead.
+function Makie.apply_lineheight!(lines, lh)
+    y = 0.0f0
+    for (i, line) in enumerate(lines)
+        i > 1 && (y += lh * 1.2f0 * maximum(g -> g.size[2], line; init = 0.0f0))
+        for j in eachindex(line)
+            ox, oy = line[j].origin
+            line[j] = Makie.GlyphInfo(line[j]; origin = Point2f(ox, oy - y))
         end
     end
-
-    return title
-end
-
-function nozero_formatter(low, mid, high)
-    err = max(abs(low), abs(high))
-    if err > 0
-        digits = max(0, 1 - round(Int, log10(err)))   # same as the package's rule
-        round(mid, digits = digits) == 0 && (mid = 0.0) # catches -1e-17 etc.
-    end
-    mid == 0 && (mid = 0.0)                           # catches exact -0.0
-    return margin_confidence_default_formatter(low, mid, high)
+    return
 end
 
 scenario_labels = (;
@@ -428,12 +444,12 @@ scenario_labels = (;
     forecast = "Forecast",
 )
 
-scenario_attrs = (;
-    conservative = (; color = Makie.ColorSchemes.batlowS[1], linestyle = :solid),
-    moderate = (; color = Makie.ColorSchemes.batlowS[7], linestyle = :dash),
-    aggressive = (; color = Makie.ColorSchemes.batlowS[4], linestyle = :dot),
-    planck = (; color = :red, linestyle = :solid),
-    forecast = (; color = Makie.ColorSchemes.batlowS[3], linestyle = :dot),
+const DEFAULT_COLORS = (;
+    :conservative => (; contourf = colorschemes[:tol_highcontrast][2], lines = colorschemes[:tol_highcontrast][2], text = colorschemes[:tol_medcontrast][5], alternative = colorschemes[:tol_medcontrast][5]), # yellow
+    :moderate => (; contourf = colorschemes[:tol_highcontrast][3], lines = colorschemes[:tol_highcontrast][3], text = colorschemes[:tol_medcontrast][4], alternative = colorschemes[:tol_medcontrast][4]),     # red
+    :aggressive => (; contourf = colorschemes[:tol_highcontrast][1], lines = colorschemes[:tol_highcontrast][1], text = colorschemes[:tol_medcontrast][2], alternative = colorschemes[:tol_medcontrast][1]),   # blue
+    :reference => (; contourf = lighten(:black, 0.6), lines = lighten(:black, 0.6), text = :black), # black
+    :compressed => (; contourf = PLOT_DEFAULT_COLORS[5], lines = PLOT_DEFAULT_COLORS[5], text = PLOT_DEFAULT_COLORS[5], alternative = PLOT_DEFAULT_COLORS[3]), # teal + green
 )
 
 # %% Helpers
@@ -705,7 +721,12 @@ function save_mode_diagnostic(filename, model, mode_result, data; description = 
 end
 
 
-function plot_corr_and_pca(basepath, F::AbstractMatrix; threshold = 0.4, idx_split = 0, rescale_by_corr = false)
+function plot_corr_and_pca(
+        basepath, F::AbstractMatrix;
+        threshold = 0.4, idx_split = 0, rescale_by_corr = false,
+        signed = false, cellfontsize = 5, ticklabelsize = 6,
+        heatmap_size = PLOT_DEFAULT_WIDTH / 2 - 75,  # PCA figure (heatmap + strip + colorbar) stays within half the text width
+    )
     C = ComponentMatrix(inv(F), ComponentArrays.getaxes(F))
     σ = ComponentVector(sqrt.(diag(C)), ComponentArrays.getaxes(F)[1])
     𝒞 = ComponentMatrix(C ./ (σ * σ'), ComponentArrays.getaxes(F))
@@ -714,84 +735,82 @@ function plot_corr_and_pca(basepath, F::AbstractMatrix; threshold = 0.4, idx_spl
 
     param_names = [latex.(keys(ComponentArrays.getaxes(F)[1]))...]
     n_params = length(param_names)
-    # Correlation matrix plot
-    let
-        f = Figure(size = (400, 400), fontsize = 9)
 
+    # Both figures are placed side by side in the paper (0.5\textwidth each)
+    width = PLOT_DEFAULT_WIDTH / 2
+    cmap_weight = cgrad(:vik)
+    # Compact cell labels: no leading zero (".97"); by default without sign, which the diverging colour already encodes
+    cell_label(v) = latexstring(replace(@sprintf("%.2f", signed ? v : abs(v)), r"^(-?)0\." => s"\1."))
+    # Black text on light cells, white text on dark cells
+    cell_color(v) = Lab(RGB(get(cmap_weight, (clamp(v, -1, 1) + 1) / 2))).l > 60 ? :black : :white
+    # Categorical heatmap axes: no ticks, no minor ticks, no mirrored ticks
+    plain_x = (;
+        xticksvisible = false, xminorticksvisible = false, xticksmirrored = false,
+        xticklabelrotation = π / 2, xticklabelsize = ticklabelsize,
+    )
+    plain_y = (;
+        yticksvisible = false, yminorticksvisible = false, yticksmirrored = false,
+        yticklabelsize = ticklabelsize,
+    )
+
+    # Correlation matrix plot (lower triangle including the diagonal, so it has the same
+    # number of rows and columns as the PCA plot next to it)
+    let
+        m = n_params
+        𝒞_lower = Matrix(𝒞)
+        for r in 1:m, c in (r + 1):m
+            𝒞_lower[r, c] = NaN
+        end
+
+        f = Figure(size = (width, width), figure_padding = (3, 10, 3, 3))  # right: room for the last colorbar tick label
         ax = Makie.Axis(
             f[2, 1];
-            xticks = (1:n_params, param_names),
-            xticklabelrotation = 45,
-            yticks = (1:n_params, reverse(param_names)),
-            yticklabelsize = 7,
-            xticklabelsize = 7,
+            xticks = (1:m, param_names),
+            yticks = (1:m, reverse(param_names)),
+            plain_x..., plain_y...,
+            topspinevisible = false, rightspinevisible = false,
         )
-
-        # Only show the lower triangle of the correlation matrix
-        mask = [i >= j for i in 1:n_params, j in 1:n_params]
-        𝒞_masked = Matrix(𝒞) .* mask
-        𝒞_masked[.!mask] .= NaN
-        # Plot the heatmap
-        hm = heatmap!(ax, reverse(𝒞_masked, dims = 1)', colormap = :vik, colorrange = (-1, 1), nan_color = :white)
-        # Add the correlation values to the heatmap
-        for i in 1:n_params
-            for j in 1:i
-                i_rev = n_params - i + 1
-                if abs(𝒞_masked[i, j]) >= threshold
-                    text!(
-                        ax, j, i_rev,
-                        text = @sprintf("%+.*f", 2, 𝒞_masked[i, j]) |> latexstring,
-                        align = (:center, :center),
-                        fontsize = 4,
-                        color = :white,
-                    )
-                end
-            end
+        hm = heatmap!(ax, reverse(𝒞_lower, dims = 1)'; colormap = cmap_weight, colorrange = (-1, 1), nan_color = :white)
+        for r in 1:m, c in 1:(r - 1)   # no labels on the diagonal, it is trivially 1
+            v = 𝒞_lower[r, c]
+            abs(v) >= threshold || continue
+            text!(
+                ax, c, m - r + 1;
+                text = cell_label(v), align = (:center, :center),
+                fontsize = cellfontsize, color = cell_color(v),
+            )
         end
-        Colorbar(f[1, 1], hm, label = "Correlation", vertical = false)
+        Colorbar(f[1, 1], hm; label = "Correlation", vertical = false)
         if idx_split > 0
-            vlines!(ax, idx_split + 0.5; color = :black, linewidth = 1)
+            vlines!(ax, idx_split + 0.5; color = :black, linewidth = 0.6)
         end
-        colsize!(f.layout, 1, Aspect(2, 1.0))
+        # Same square heatmap size as the PCA plot, so both figures have the same height
+        colsize!(f.layout, 1, Fixed(heatmap_size))
+        rowsize!(f.layout, 2, Fixed(heatmap_size))
         resize_to_layout!(f)
-        # resize_to_layout!(f)
         save(basepath * "-corr.pdf", f)
     end
 
     # PCA plot
     let
-        f = Figure(size = (400, 400), fontsize = 9)
+        f = Figure(size = (width, width), figure_padding = (3, 3, 3, 3))
         # Eigenvector heatmap
-        pc_labels = ["PC$i\nλ=$(round(λ[i], sigdigits = 2))" for i in eachindex(λ)]
-        ax = Makie.Axis(
-            f[2, 2],
-            # aspect = DataAspect(),
-            xticks = (1:n_params, param_names),
-            xticklabelrotation = π / 4,
-            xticklabelsize = 7,
-            yticklabelsvisible = false,
-            yticksvisible = false,
-            # leftspinevisible = false,
-        )
-        hm = heatmap!(ax, V, colormap = :vik, colorrange = (-1, 1))
+        ax = Makie.Axis(f[2, 2]; xticks = (1:n_params, param_names), plain_x...)
+        hm = heatmap!(ax, V; colormap = cmap_weight, colorrange = (-1, 1))
         for i in eachindex(λ), j in eachindex(λ)
-            if abs(V[j, i]) >= threshold
-                text!(
-                    ax, j, i,
-                    text = @sprintf("%+.*f", 2, V[j, i]) |> latexstring,
-                    align = (:center, :center),
-                    fontsize = 4,
-                    color = :white,
-                )
-            end
+            v = V[j, i]
+            abs(v) >= threshold || continue
+            text!(
+                ax, j, i;
+                text = cell_label(v), align = (:center, :center),
+                fontsize = cellfontsize, color = cell_color(v),
+            )
         end
+        Colorbar(f[1, 2], hm; label = "Component weight", vertical = false)
 
-        Colorbar(f[1, 2], hm, label = "Component weight", vertical = false)
-
-        strip = Makie.Axis(f[2, 1]; width = 30, rightspinevisible = false)
-
+        # Eigenvalue strip, labelled with the component index
+        strip = Makie.Axis(f[2, 1]; width = 20)
         cmap = cgrad(:acton, rev = true)
-
         h = heatmap!(
             strip, 0:1, 0.5:1:(n_params + 0.5), reshape(λ, 1, n_params);
             colormap = cmap, colorscale = log10, lowclip = first(cmap), highclip = last(cmap)
@@ -801,22 +820,31 @@ function plot_corr_and_pca(basepath, F::AbstractMatrix; threshold = 0.4, idx_spl
         textcolors = [Lab(RGB(cmap[clamp(ti, 0, 1)])).l > 60 ? :black : :white for ti in t]
         text!(
             strip, fill(0.5, n_params), 1:n_params;
-            text = pc_labels, align = (:center, :center), fontsize = 5, color = textcolors,
+            text = ["PC$i" for i in eachindex(λ)], align = (:center, :center),
+            fontsize = cellfontsize, color = textcolors,
         )
         hlines!(strip, 1.5:1:(n_params - 0.5); color = :white, linewidth = 0.5)
         hlines!(ax, 1.5:1:(n_params - 0.5); color = :white, linewidth = 0.5)
         linkyaxes!(ax, strip)
         hidedecorations!(strip)
         hideydecorations!(ax)
-        Colorbar(f[2, 3], h; label = L"Fisher matrix eigenvalue $\lambda$\\ (least → most constrained)", ticks = LogTicks(range(floor.(log10.(extrema(λ)))...)))
+
+        # Eigenvalue colorbar, labelled on every n-th decade so the labels do not overlap
+        lo, hi = floor.(Int, log10.(crange))
+        Colorbar(
+            f[2, 3], h;
+            label = L"Fisher eigenvalue $\lambda$", ticklabelsize = ticklabelsize,
+            ticks = LogTicks(lo:max(1, cld(hi - lo, 4)):hi),
+        )
         if idx_split > 0
-            vlines!(ax, idx_split + 0.5; color = :black, linewidth = 1)
+            vlines!(ax, idx_split + 0.5; color = :black, linewidth = 0.6)
         end
 
         colgap!(f.layout, 1, 0)
-        colsize!(f.layout, 2, Aspect(2, 1.0))
+        # Same square heatmap size as the correlation plot, so both figures have the same height
+        colsize!(f.layout, 2, Fixed(heatmap_size))
+        rowsize!(f.layout, 2, Fixed(heatmap_size))
         resize_to_layout!(f)
-
         save(basepath * "-pca.pdf", f)
     end
     return nothing

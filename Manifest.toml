@@ -2,7 +2,7 @@
 
 julia_version = "1.13.4"
 manifest_format = "2.1"
-project_hash = "205daa095a6b7b1f879c2f202b30e472aadcca50"
+project_hash = "72bc888a7bb35abf25b3e6998bc7f1a8b3599629"
 
 [[deps.ADTypes]]
 deps = ["PrecompileTools"]
@@ -2596,8 +2596,9 @@ version = "0.5.12"
 
 [[deps.PairPlots]]
 deps = ["Contour", "Distributions", "KernelDensity", "LinearAlgebra", "MCMCDiagnosticTools", "Makie", "Measures", "Missings", "OrderedCollections", "PolygonOps", "PrecompileTools", "Printf", "Requires", "StaticArrays", "Statistics", "StatsBase", "TableOperations", "Tables"]
-git-tree-sha1 = "e4bf0aceaf2a9443c7c72ff59b1c2b954f210a32"
-registries = "General"
+git-tree-sha1 = "8673187738a8a404b9608d0bf674ce1003864101"
+repo-rev = "master"
+repo-url = "https://github.com/taaem/PairPlots.jl"
 uuid = "43a3c2be-4208-490b-832a-a21dcd55d7da"
 version = "3.0.8"
 

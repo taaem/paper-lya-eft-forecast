@@ -11,8 +11,8 @@ data_mock, _ = load_data(:MOCK, zs, datadir = datadir; k_cuts = (q_min, q_max));
 # %% Plot different scenarios
 function _add_datamarker(ax; add_arrow = true)
     data_spans = [extrema(data_mock.qs[i] * lrm.velocity_conversions[i]) for i in eachindex(zs)]
-    startpoint = Point2f(data_spans .|> first |> minimum, 2.0e-2)
-    endpoint = Point2f(data_spans .|> last |> maximum, 2.0e-2)
+    startpoint = Point2f(data_spans .|> first |> minimum, 3.5e-2)
+    endpoint = Point2f(data_spans .|> last |> maximum, 3.5e-2)
 
     if add_arrow
         annotation!(
@@ -21,51 +21,45 @@ function _add_datamarker(ax; add_arrow = true)
             path = Ann.Paths.Line(),
             style = Ann.Styles.WithText(
                 Ann.Styles.LineArrow(head = Ann.Arrows.Head(length = 5), tail = Ann.Arrows.Head(length = 5));
-                text = "Data", fontsize = 11
+                text = Makie.rich("Data"; color = (:black, 0.8)), fontsize = 8, offset = 1.0
             ),
             labelspace = :data,
             shrink = (0.0, 0.0),
-            color = :black, linewidth = 1
+            color = (:black, 0.5), linewidth = 1
         )
     end
 
-    vlines!(ax, [startpoint[1], endpoint[1]]; color = :black, alpha = 0.3, linestyle = :dash, linewidth = 1)
+    vlines!(ax, [startpoint[1], endpoint[1]]; color = (:black, 0.5), linestyle = :dot, linewidth = 0.8)
     return nothing
 end
 
 @info "Creating plots..."
 let
-    f = Figure(size = 0.9 .* (440, 250); fontsize = 11)
+    f = Figure(size = (0.7 * PLOT_DEFAULT_WIDTH, PLOT_DEFAULT_HEIGHT), figure_padding = (3, 3, 3, 3))
     res = results_wdm
 
     ax = Makie.Axis(
-        f[1, 1];
-        xscale = log10,
-        yscale = log10,
+        f[1, 1]; PLOT_EXCLUSION_PANEL...,
+        xscale = log10, yscale = log10,
         xlabel = L"k_\mathrm{step} \quad \left[h\;\mathrm{Mpc}^{-1}\right]",
         ylabel = L"1 - \delta",
-        yticks = LogTicks(-2:0),
-        xticks = LogTicks(-1:2),
-        xminorticksvisible = true, xminorgridvisible = true,
-        xminorticks = IntervalsBetween(9),
-        yminorticksvisible = true, yminorgridvisible = true,
-        yminorticks = IntervalsBetween(9),
-        limits = ((1.0e-1, 4.0e1), (1.0e-2, 1.0)),
+        yticks = LogTicks(-2:0), xticks = LogTicks(-1:2), xticksmirrored = false,
+        xminorticks = IntervalsBetween(9), yminorticks = IntervalsBetween(9),
+        limits = ((1.0e-1, 4.0e1), (2.999e-2, 1.0)),
     )
     # Add secondary axis for the corresponding α
     axtop = Makie.Axis(
         f[1, 1];
         xaxisposition = :top, xscale = log10,
-        xlabel = L"\alpha \quad \left[\mathrm{Mpc}\;h^{-1}\right]",
+        xlabel = L"\alpha \quad \left[\mathrm{Mpc}\;h^{-1}\right]", xticksmirrored = false,
         xticks = LogTicks(-2:1), xgridvisible = false, xminorticksvisible = true, xminorticks = IntervalsBetween(9), xreversed = true
     )
     hidespines!(axtop)
     hideydecorations!(axtop)
     xlims!(axtop, 1.0e1, 1 / 40)
 
-    _add_datamarker(ax)
 
-    plot_eft = map(collect(Iterators.reverse(pairs(res)))) do (scenario, r)
+    foreach(collect(Iterators.reverse(pairs(res)))) do (scenario, r)
         αs, δs, _ = extract(r)
         ks = reverse(1 ./ αs)
         ks_fg = logrange(extrema(ks)..., length = 1000)
@@ -73,60 +67,50 @@ let
         δs_itp = pchip_interp(ks, reverse(δs))
 
         # Fill band
-        p_band = band!(ax, ks_fg, ones(length(ks_fg)), 1 .- δs_itp(ks_fg); color = scenario_attrs[scenario][:color], alpha = 0.7)
+        band!(ax, ks_fg, ones(length(ks_fg)), 1 .- δs_itp(ks_fg); color = lighten(DEFAULT_COLORS[scenario][:contourf], CONTOUR_LIGHTENING), alpha = 1)
         # Limit curves
-        lines!(ax, ks_fg, 1 .- δs_itp(ks_fg); scenario_attrs[scenario]..., linewidth = 1.5)
-        # Construct Legend Element manually
-        band_line = LineElement(; scenario_attrs[scenario]..., points = Point2f[(0, 0), (1, 0)])
-
-        [p_band, band_line]
+        lines!(ax, ks_fg, 1 .- δs_itp(ks_fg); color = DEFAULT_COLORS[scenario][:lines])
     end
 
-    text!(ax, 1.0, 0.4; text = "Excluded", fontsize = 11, color = :white, align = (:center, :center))
+    _add_datamarker(ax)
+    lab = (; fontsize = 9, align = (:center, :center), color = :black)
+    text!(ax, 1.2, 0.4; text = "Conservative", lab...)
+    text!(ax, 0.3, 0.13; text = "Moderate", lab...)
+    text!(ax, 2.0, 0.063; text = "Aggressive", lab...)
 
-    Legend(
-        f[1, 2],
-        reverse(plot_eft),
-        ["Conservative", "Moderate", "Aggressive"],
-        "Scenarios";
-        position = :rb, nbanks = 1, orientation = :vertical, groupgap = 3,
-    )
-
-    save(joinpath(resultdir, "05-delta-profile.pdf"), f; backend = CairoMakie, pt_per_unit = 1)
+    resize_to_layout!(f)
+    save(joinpath(resultdir, "05-delta-profile.pdf"), f)
     f
 end
 
 # %% Plot different shapes
 let
-    f = Figure(size = (0.9 * 440, 320); fontsize = 11)
+    f = Figure(figure_padding = (3, 3, 3, 3))
 
     ax = Makie.Axis(
-        f[1, 1];
+        f[1, 1]; PLOT_EXCLUSION_PANEL...,
         xscale = log10,
         yscale = log10,
-        # xlabel = L"k_\mathrm{step} \quad \left[h\;\mathrm{Mpc}^{-1}\right]",
+        xlabel = L"k_\mathrm{step} \quad \left[h\;\mathrm{Mpc}^{-1}\right]",
         ylabel = L"1 - \delta",
         yticks = LogTicks(-2:0),
         xticks = LogTicks(-1:2),
-        xticksvisible = false, xticklabelsvisible = false,
-        xminorticksvisible = false, xminorgridvisible = true,
-        xminorticks = IntervalsBetween(9),
-        yminorticksvisible = true, yminorgridvisible = true,
+        xminorticks = IntervalsBetween(9), xticksmirrored = false,
         yminorticks = IntervalsBetween(9),
-        limits = ((1.0e-1, 4.0e1), (1.0e-2, 1.0)),
+        limits = ((1.0e-1, 4.0e1), (2.999e-2, 1.0)),
     )
     # Add secondary axis for the corresponding α
     axtop = Makie.Axis(
         f[1, 1];
         xaxisposition = :top, xscale = log10,
         xlabel = L"\alpha \quad \left[\mathrm{Mpc}\;h^{-1}\right]",
-        xticks = LogTicks(-2:1), xgridvisible = false, xminorticksvisible = true, xminorticks = IntervalsBetween(9), xreversed = true
+        xticks = LogTicks(-2:1), xgridvisible = false, xminorticksvisible = true, xminorticks = IntervalsBetween(9), xreversed = true, xticksmirrored = false
     )
     hidespines!(axtop)
     hideydecorations!(axtop)
     xlims!(axtop, 1.0e1, 1 / 40)
 
-    _add_datamarker(ax; add_arrow = false)
+    _add_datamarker(ax)
 
     plot_eft = map(enumerate(βs)) do (i, β)
         r = shapedict[(; β, γ = γ_wdm)]
@@ -138,41 +122,37 @@ let
 
         # Limit curves
         if β == β_wdm
-            p = lines!(ax, ks_fg, 1 .- δs_itp.(ks_fg); color = :blueviolet, linewidth = 1.5, linestyle = :dash)
+            p = lines!(ax, ks_fg, 1 .- δs_itp.(ks_fg); color = :black, linewidth = 1.5, linestyle = :dash)
             translate!(p, 0, 0, 100)
             p
         else
             idx = β < β_wdm ? i + 2 : i + 1
-            lines!(ax, ks_fg, 1 .- δs_itp.(ks_fg); color = cgrad(:Blues_6; categorical = true)[idx], linewidth = 1)
+            lines!(ax, ks_fg, 1 .- δs_itp.(ks_fg); color = cgrad(:Blues_6; categorical = true)[idx])
         end
     end
 
     ax2 = Makie.Axis(
-        f[2, 1];
+        f[1, 2]; PLOT_EXCLUSION_PANEL...,
         xscale = log10,
         yscale = log10,
         xlabel = L"k_\mathrm{step} \quad \left[h\;\mathrm{Mpc}^{-1}\right]",
-        ylabel = L"1 - \delta",
+        # ylabel = L"1 - \delta",
         yticks = LogTicks(-2:0),
         xticks = LogTicks(-1:2),
-        xminorticksvisible = true, xminorgridvisible = true,
-        xminorticks = IntervalsBetween(9),
-        yminorticksvisible = true, yminorgridvisible = true,
-        yminorticks = IntervalsBetween(9),
-        limits = ((1.0e-1, 4.0e1), (1.0e-2, 1.0)),
+        xminorticks = IntervalsBetween(9), xticksmirrored = false,
+        yminorticks = IntervalsBetween(9), yticklabelsvisible = false,
+        limits = ((1.0e-1, 4.0e1), (2.999e-2, 1.0)),
     )
     # Add secondary axis for the corresponding α
-    # axtop2 = Makie.Axis(
-    #     f[2, 1];
-    #     xaxisposition = :top,
-    #     xscale = log10,
-    #     xlabel = L"\alpha \quad \left[\mathrm{Mpc}\;h^{-1}\right]",
-    #     xticks = reverse([1.0e-2, 1.0e-1, 1.0e0, 1.0e1]),
-    #     xgridvisible = false
-    # )
-    # hidespines!(axtop2)
-    # hideydecorations!(axtop2)
-    # xlims!(axtop2, 1.0e1, 1 / 40)
+    axtop2 = Makie.Axis(
+        f[1, 2];
+        xaxisposition = :top, xscale = log10,
+        xlabel = L"\alpha \quad \left[\mathrm{Mpc}\;h^{-1}\right]",
+        xticks = LogTicks(-2:1), xgridvisible = false, xminorticksvisible = true, xminorticks = IntervalsBetween(9), xreversed = true, xticksmirrored = false
+    )
+    hidespines!(axtop2)
+    hideydecorations!(axtop2)
+    xlims!(axtop2, 1.0e1, 1 / 40)
 
     _add_datamarker(ax2)
 
@@ -186,105 +166,106 @@ let
 
         # Limit curves
         if γ == γ_wdm
-            p = lines!(ax2, ks_fg, 1 .- δs_itp.(ks_fg); color = :blueviolet, linewidth = 1.5, linestyle = :dash)
+            p = lines!(ax2, ks_fg, 1 .- δs_itp.(ks_fg); color = :black, linewidth = 1.5, linestyle = :dash)
             translate!(p, 0, 0, 100)
             p
         else
             idx = γ < γ_wdm ? i + 2 : i + 1
-            lines!(ax2, ks_fg, 1 .- δs_itp.(ks_fg); color = cgrad(:Oranges_6; categorical = true)[idx], linewidth = 1)
+            lines!(ax2, ks_fg, 1 .- δs_itp.(ks_fg); color = cgrad(:Oranges_6; categorical = true)[idx])
         end
     end
 
-    Legend(
-        f[1, 2],
-        plot_eft,
-        [@sprintf("β = %+.2f", β) |> latexstring for β in βs],
-        @sprintf("γ = %+.2f", γ_wdm) |> latexstring,
-        nbanks = 1, orientation = :vertical, labelsize = 9, tellheight = true, tellwidth = true, rowgap = -5
+    axislegend(
+        ax, plot_eft, [@sprintf("β = %+.2f", β) |> latexstring for β in βs];
+        position = :lt, #padding = (8, 4, 0, 0), rowgap = 3
     )
-    Legend(
-        f[2, 2], plot_eft2,
-        [@sprintf("γ = %+.2f", γ) |> latexstring for γ in γs],
-        @sprintf("β = %+.2f", β_wdm) |> latexstring;
-        nbanks = 1, orientation = :vertical, labelsize = 9, tellheight = true, tellwidth = true, rowgap = -5
+    axislegend(
+        ax2, plot_eft2, [@sprintf("γ = %+.2f", γ) |> latexstring for γ in γs],
+        position = :lt, #padding = (8, 4, 0, 0), rowgap = 3
     )
 
-    linkxaxes!(ax, ax2)
+    text!(ax, 30, 0.04; text = @sprintf("\\gamma = %+.2f", γ_wdm) |> latexstring, align = (:right, :bottom))
+    text!(ax2, 30, 0.04; text = @sprintf("\\beta = %+.2f", β_wdm) |> latexstring, align = (:right, :bottom))
 
-    save(joinpath(resultdir, "05-delta-profile-compare-shapes.pdf"), f; backend = CairoMakie, pt_per_unit = 1)
+    linkaxes!(ax, ax2)
+
+    resize_to_layout!(f)
+    save(joinpath(resultdir, "05-delta-profile-compare-shapes.pdf"), f)
     f
 end
 
 # %% Plot forecast
 let
-    f = Figure(size = (0.9 * 440, 250); fontsize = 11)
+    f = Figure(figure_padding = (3, 3, 3, 3))
 
     axs = map(1:2) do i
         ax = Makie.Axis(
-            f[1, i];
+            f[1, i]; PLOT_EXCLUSION_PANEL...,
             xscale = log10,
             yscale = log10,
             xlabel = L"k_\mathrm{step} \quad \left[h\;\mathrm{Mpc}^{-1}\right]",
             ylabel = L"1 - \delta",
             yticks = LogTicks(-2:0),
             xticks = LogTicks(-1:2),
-            xminorticksvisible = true, xminorgridvisible = true,
-            xminorticks = IntervalsBetween(9),
-            yminorticksvisible = true, yminorgridvisible = true,
+            xminorticks = IntervalsBetween(9), xticksmirrored = false,
             yminorticks = IntervalsBetween(9),
-            limits = ((1.0e-1, 4.0e1), (1.0e-2, 1.0)),
+            limits = ((1.0e-1, 4.0e1), (2.999e-2, 1.0)),
         )
         # Add secondary axis for the corresponding α
         axtop = Makie.Axis(
             f[1, i];
             xaxisposition = :top, xscale = log10,
             xlabel = L"\alpha \quad \left[\mathrm{Mpc}\;h^{-1}\right]",
-            xticks = LogTicks(-2:1), xgridvisible = false, xminorticksvisible = true, xminorticks = IntervalsBetween(9), xreversed = true
+            xticks = LogTicks(-2:1), xgridvisible = false, xminorticksvisible = true, xminorticks = IntervalsBetween(9), xreversed = true, xticksmirrored = false
         )
         hidespines!(axtop)
         hideydecorations!(axtop)
         xlims!(axtop, 1.0e1, 1 / 40)
 
-        _add_datamarker(ax)
         ax
     end
-    hideydecorations!(axs[2]; grid = false, minorgrid = false)
+    hideydecorations!(axs[2]; ticks = false, minorticks = false)
     linkaxes!(axs...)
 
-    plots = map(enumerate([:conservative, :moderate])) do (i, scenario)
-        map(enumerate([results_forecast[scenario], results_wdm[scenario]])) do (j, r)
+    foreach(enumerate([:conservative, :moderate])) do (i, scenario)
+        colors = DEFAULT_COLORS[scenario]
+        plots = map(enumerate([results_forecast[scenario], results_wdm[scenario]])) do (j, r)
             αs, δs, _ = extract(r)
             ks = reverse(1 ./ αs)
             ks_fg = logrange(extrema(ks)..., length = 1000)
             # Smooth interpolation of the limit, no overshooting
             δs_itp = pchip_interp(ks, reverse(δs))
 
-            attrs = j != 1 ? scenario_attrs[scenario] : (; color = :black, linewidth = 1)
             # Fill band
-            p_band = band!(axs[i], ks_fg, ones(length(ks_fg)), 1 .- δs_itp(ks_fg); color = attrs[:color], alpha = 0.5)
-            # Limit curves
-            lines!(axs[i], ks_fg, 1 .- δs_itp(ks_fg); color = attrs[:color], linewidth = 1)
-            # Construct Legend Element manually
-            band_line = LineElement(; color = attrs[:color], points = Point2f[(0, 0), (1, 0)])
-
-            [p_band, band_line]
+            if j != 1
+                p_band = band!(axs[i], ks_fg, ones(length(ks_fg)), 1 .- δs_itp(ks_fg); color = lighten(colors[:contourf], CONTOUR_LIGHTENING), alpha = 1.0)
+                # Limit curves
+                lines!(axs[i], ks_fg, 1 .- δs_itp(ks_fg); color = colors[:lines])
+                # Construct Legend Element manually
+                band_line = LineElement(; color = colors[:lines], points = Point2f[(0, 0), (1, 0)])
+                [p_band, band_line]
+            else
+                lines!(axs[i], ks_fg, 1 .- δs_itp(ks_fg); color = colors[:alternative], linestyle = :dash)
+            end
         end
+        _add_datamarker(axs[i])
+        text!(axs[i], 0.97, 0.03; space = :relative, text = titlecase(string(scenario)), align = (:right, :bottom))
+        axislegend(
+            axs[i],
+            [plots[2], plots[1]],
+            [L"1.0 \times 𝚺_\mathrm{DESI}", L"%$forecast_factor \times 𝚺_\mathrm{DESI}"],
+            position = :lt, framevisible = true, patchsize = (13, 13), rowgap = 3
+        )
     end
 
-    Legend(
-        f[2, 1:2],
-        [plots[1][2], plots[2][2], plots[1][1]],
-        ["Conservative", "Moderate", L"%$forecast_factor \times 𝚺_\mathrm{DESI}"],
-        orientation = :horizontal, framevisible = false
-    )
-
-    save(joinpath(resultdir, "05-delta-profile-forecast.pdf"), f; backend = CairoMakie, pt_per_unit = 1)
-    # f
+    resize_to_layout!(f)
+    save(joinpath(resultdir, "05-delta-profile-forecast.pdf"), f)
+    f
 end
 
 # %%
 let
-    f = Figure(size = (440, 280); fontsize = 11, palette = (; color = Makie.ColorSchemes.batlow10))
+    f = Figure(palette = (; color = zcolor(8)))
     ax = Makie.Axis(
         f[2, 1];
         xscale = log10,
@@ -292,9 +273,8 @@ let
         ylabel = L"T^2(k)",
         yticks = 0.0:0.1:1.0,
         xticks = LogTicks(-2:2),
-        xminorticksvisible = true, xminorgridvisible = true,
         xminorticks = IntervalsBetween(9),
-        limits = ((1.0e-2, 1.0e2), (0.0, 1.05)),
+        limits = ((1.0e-2, 0.5e2), (0.0, 1.05)),
     )
 
     for i in 1:2:16
@@ -306,13 +286,13 @@ let
     end
     text!(
         ax, 0, 0,
-        text = L"\mathbf{𝜷 = %$(round(β_wdm; sigdigits = 3)), \; 𝜸 = %$(round(γ_wdm; sigdigits = 3))}",
-        fontsize = 11, space = :relative, offset = (3, 0.5), align = (:left, :bottom)
+        text = L"\beta = %$(round(β_wdm; sigdigits = 3)), \; \gamma = %$(round(γ_wdm; sigdigits = 3))",
+        space = :relative, offset = (5, 5), align = (:left, :bottom)
     )
     Legend(
         f[1, 1], ax;
-        nbanks = 4, labelsize = 6, colgap = 5, rowgap = -5, orientation = :horizontal,
-        padding = (6, 6, 0, 6), framevisible = false, position = :cb, tellheight = true, valign = :bottom
+        nbanks = 4, orientation = :horizontal, labelsize = 8,
+        position = :cb, tellheight = true, valign = :bottom, tellwidth = false,
     )
 
     axβγ = Makie.Axis(
@@ -322,11 +302,10 @@ let
         ylabel = L"T^2(k)",
         yticks = 0.0:0.1:1.0,
         xticks = LogTicks(-2:2),
-        xminorticksvisible = true, xminorgridvisible = true,
         xminorticks = IntervalsBetween(9),
-        limits = ((1.0e-2, 1.0e2), (0.0, 1.05)),
+        limits = ((1.0e-2, 0.5e2), (0.0, 1.05)),
     )
-    hideydecorations!(axβγ; grid = false, minorgrid = false)
+    hideydecorations!(axβγ; ticks = false, minorticks = false)
     linkaxes!(ax, axβγ)
 
     α = 1 / 2
@@ -347,23 +326,23 @@ let
                 color = cgrad(:Oranges_6; categorical = true)[i + 2]
             ), label
     end
-    element_wdm = (lines!(axβγ, kslin, T_αβγδ.(kslin, α, β_wdm, γ_wdm, δ) .^ 2; linewidth = 1.5, color = :blueviolet, linestyle = :dash), L"\beta = %$(@sprintf(\"%1.2f\",β_wdm)),\; \gamma = %$(@sprintf(\"%1.2f\", γ_wdm))")
+    element_wdm = (lines!(axβγ, kslin, T_αβγδ.(kslin, α, β_wdm, γ_wdm, δ) .^ 2; linewidth = 1.5, color = :black, linestyle = :dash), L"\beta = %$(@sprintf(\"%1.2f\",β_wdm)),\; \gamma = %$(@sprintf(\"%1.2f\", γ_wdm))")
 
     text!(
         axβγ, 0, 0,
-        text = L"\mathbf{𝜶 = %$(round(α; sigdigits = 3)), \; 𝜹 = %$(round(δ; sigdigits = 3))}";
-        fontsize = 11, space = :relative, offset = (3, 0.5), align = (:left, :bottom)
+        text = L"\alpha = %$(round(α; sigdigits = 3)), \; \delta = %$(round(δ; sigdigits = 3))";
+        space = :relative, offset = (5, 5), align = (:left, :bottom)
     )
     Legend(
         f[1, 2],
         [[element_wdm |> first], Iterators.flatten(zip(elements_β, elements_γ)) .|> first],
         [[element_wdm |> last], Iterators.flatten(zip(elements_β, elements_γ)) .|> last],
         [nothing, nothing];
-        position = :lb, nbanks = 2, labelsize = 6, colgap = 5, rowgap = -5, orientation = :vertical,
-        padding = (6, 6, 0, -6), margin = (0, 0, 0, 0), framevisible = false, groupgap = 0, titlegap = -5, tellheight = true
+        position = :lb, nbanks = 2, orientation = :vertical, labelsize = 8,
+        framevisible = false, groupgap = 0, tellheight = true, tellwidth = false
     )
     rowgap!(f.layout, 5)
-    save(joinpath(resultdir, "05-example-ps-suppression.pdf"), f; backend = CairoMakie, pt_per_unit = 1)
+    save(joinpath(resultdir, "05-example-ps-suppression.pdf"), f)
     f
 end
 

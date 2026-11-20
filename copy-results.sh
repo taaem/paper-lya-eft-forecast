@@ -19,10 +19,9 @@ files=(
     ["results/06-run-run-pca.pdf"]="fig-sec5-pca-runrun.pdf"
     ["results/06-pairplot-compressed-fullrange-comparison.pdf"]="fig-app-cornerplot-compressed-fullrange-comparison.pdf"
     ["results/06-pairplot-compressed-fullrange.pdf"]="fig-app-cornerplot-compressed-validation.pdf"
-    ["results/06-pairplot-primordial-compressed-comparison.pdf"]="fig-app-cornerplot-primordial-compressed-runrun.pdf"
-    ["results/06-pairplot-primordial-compressed-comparison-running-only.pdf"]="fig-app-cornerplot-primordial-compressed-run.pdf"
+    ["results/06-pairplot-primordial-compressed-comparison.pdf"]="fig-app-cornerplot-primordial-compressed.pdf"
     ["results/07-delta-profile-compressed-comparison.pdf"]="fig-sec5-delta-profile-compressed-comparison.pdf"
-    ["results/08-dm-mock-scan-combined-δ=0.7.pdf"]="fig-sec5-discovery-forecast.pdf"
+    ["results/09-dm-mock-scan-combined-δ=0.7.pdf"]="fig-sec5-discovery-forecast.pdf"
 )
 
 for src in "${!files[@]}"; do

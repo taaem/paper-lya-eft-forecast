@@ -37,7 +37,7 @@ pslin = CLASS.ps_CLASS(kslin; cl = cl)
 @info "Loading simulation data..."
 # q_max = 0.042
 data = load_data(:SHERWOOD, zs; datadir, k_cuts = (q_min, q_max))
-scale = LoopsInTheForest.PowerLawEvolution(1.2^2, 2 * 2.6, 3.0).(zs)
+scale = LoopsInTheForest.PowerLawEvolution(1.1^2, 2 * 2.6, 3.0).(zs)
 # data = LymanDataModel(data; flux𝐏 = data.flux𝐏 .* scale, σ = data.σ .* scale, Σ = PDMat(Diagonal((vecflattened(data.σ .* scale)) .^ 2)))
 
 # %% Compute 1D PS
@@ -66,47 +66,34 @@ let
     m_bf = (model | mle.params)()
     ps1deft = flux𝐏(data, m_bf; qs = qsplot)
 
-    f = Figure(size = 0.9 .* (440, 250); fontsize = 11, palette = (color = cgrad(:batlow, length(zs); categorical = true),))
+    f = Figure(size = (0.8 * PLOT_DEFAULT_WIDTH, 0.8 * PLOT_DEFAULT_HEIGHT))
     ax = Makie.Axis(
         f[1, 1];
-        yscale = log10,
         xlabel = L"k \quad \left[\mathrm{s}\,\mathrm{km}^{-1}\right]",
         ylabel = L"A(z)\; k \; P_{\mathrm{1D}}(k) / \pi",
-        limits = ((0.0, 0.03), (1.0e-2, 1.0)),
-        yticks = LogTicks(-2:0),
-        yminorticksvisible = true, yminorgridvisible = true,
-        yminorticks = IntervalsBetween(9),
+        limits = ((0.0, 0.03), (0.8e-2, 0.4)),
+        yscale = log10, yticks = LogTicks(-2:0), yminorticks = IntervalsBetween(9),
     )
-    entries = map(Iterators.reverse(enumerate(zs))) do (i_z, z)
-        _line = lines!(
+    foreach(enumerate(zs)) do (i_z, z)
+        label = L"z = %$(string(z))"
+        lines!(
             qsplot[i_z],
             scale[i_z] .* qsplot[i_z] .* ps1deft[i_z] / π;
-            label = L"z = %$(string(z))",
-            color = Cycled(i_z),
+            color = zcolor(length(zs))[i_z], label
         )
-        errorbars!(
+        # errorbars!(
+        #     data.qs[i_z],
+        #     scale[i_z] .* data.qs[i_z] .* data.flux𝐏[i_z] / π,
+        #     scale[i_z] .* data.qs[i_z] .* data.σ[i_z] / π
+        # )
+        scatter!(
             data.qs[i_z],
-            scale[i_z] .* data.qs[i_z] .* data.flux𝐏[i_z] / π,
-            scale[i_z] .* data.qs[i_z] .* data.σ[i_z] / π;
-            whiskerwidth = 5,
-            linewidth = 0.5,
-            color = :black
+            scale[i_z] .* data.qs[i_z] .* data.flux𝐏[i_z] / π;
+            color = zcolor(length(zs))[i_z], label, strokewidth = 0.4
         )
-        _scatter = scatter!(
-            data.qs[i_z],
-            scale[i_z] .* data.qs[i_z] .* data.flux𝐏[i_z] / π,
-            color = Cycled(i_z),
-            strokecolor = :black,
-            strokewidth = 0.5,
-            markersize = 5
-        )
-        [_line, _scatter]
     end
-    axislegend(
-        ax, entries, [L"z = %$(string(z))" for z in reverse(zs)];
-        rowgap = 0, nbanks = 2, position = :rb, labelsize = 9, orientation = :horizontal
-    )
-    save(joinpath(resultdir, "01-sherwood-ps1d.pdf"), f; backend = CairoMakie, pt_per_unit = 1.0)
+    axislegend(ax; position = :lt, merge = true, orientation = :horizontal, nbanks = 2)
+    save(joinpath(resultdir, "01-sherwood-ps1d.pdf"), f)
     f
 end
 

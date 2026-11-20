@@ -42,13 +42,82 @@ df_planck_run_run = sample_from_planck(θ_run_run, true)
 df_planck_run = sample_from_planck(θ_run, false)
 
 # %% Pairplot defaults
-function series(df::DataFrame; color = :black, alpha = 1.0, label = "", linestyle = :solid, scale = 440 / 600, kwargs...)
-    return PairPlots.Series(df; color = color, alpha = alpha, kwargs...) => (
-        PairPlots.Contourf(alpha = alpha * 0.7, sigmas = [1, 2], bandwidth = 2),
-        PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = linestyle, linewidth = 1.5),
-        PairPlots.MarginDensity(bandwidth = 2, linestyle = linestyle, linewidth = 2),
-        PairPlots.MarginQuantileText(nozero_formatter, fontsize = 9 / scale),
+# Two-parameter corner plots: smaller, so the panels have about the same size as in the 4×4 plots
+const CORNER2_SIZE = (0.65 * PLOT_DEFAULT_WIDTH, 0.65 * PLOT_DEFAULT_WIDTH)
+
+corner_entry(df, label; color, fill = true, contourfcolor = color, linecolor = color, textcolor = color, linewidth = PAIRPLOT_LINEWIDTH, linestyle = :solid) =
+    (; df, label, color, fill, contourfcolor, linecolor, textcolor, linewidth, linestyle)
+scenario_entry(df, s, name = scenario_labels[s]; kw...) = corner_entry(df, name; color = DEFAULT_COLORS[s][:lines], contourfcolor = DEFAULT_COLORS[s][:contourf], textcolor = DEFAULT_COLORS[s][:text], kw...)
+
+
+function corner_plot(
+        file, vars, entries;
+        size = (PLOT_DEFAULT_WIDTH, PLOT_DEFAULT_WIDTH), f = Figure(; size), gs = GridLayout(f[1, 1]),
+        axis = pairplot_axis(vars, (e.df for e in entries)...),
+        showlegend = true, legend_rows = 1:1, legend_cols = length(vars):length(vars), legend_title = nothing,
+        legend_kw = (;), panel = PLOT_DEFAULT_CORNER_PANEL, draw_order = eachindex(entries)
     )
+    vars = collect(vars)
+    n = length(vars)
+
+    pairplot(
+        gs[1:n, 1:n],
+        [fills(e.df[!, vars], e.contourfcolor, sigma) for e in entries[draw_order], sigma in reverse(CONTOUR_SIGMAS) if e.fill]...,
+        [outlines(e.df[!, vars], e.color; sigmas = e.fill ? [2] : [1, 2], e.textcolor, e.linecolor, e.linewidth, e.linestyle) for e in entries]...,
+        labels = Dict(zip(vars, map(latex, vars))),
+        axis = axis,
+        diagaxis = (; titlelineheight = 0.9),
+    )
+    elements = map(entries) do e
+        e.fill ? PolyElement(color = e.contourfcolor, alpha = REFERENCE_ALPHA) : LineElement(color = e.linecolor, linestyle = e.linestyle)
+    end
+    if showlegend
+        Legend(
+            gs[legend_rows, legend_cols], elements, [e.label for e in entries], legend_title;
+            tellwidth = false, tellheight = false, framevisible = false,
+            halign = :right, valign = :top, legend_kw...,
+        )
+    end
+    if isnothing(panel)
+        colsize!.(Ref(gs), 1:n, Ref(Aspect(1, 1)))
+    else
+        colsize!.(Ref(gs), 1:n, Ref(Fixed(panel)))
+        rowsize!.(Ref(gs), 1:n, Ref(Fixed(panel)))
+    end
+    if isnothing(f)
+        return gs
+    else
+        tighten_pairplot_labels!(f)
+        resize_to_layout!(f)
+        save(joinpath(resultdir, file), f)
+        return f
+    end
+end
+
+
+# Workaround to make the limits on the plots agree
+function pairplot_axis(vars, dfs...; nσ = 3.5, nticks = 5)
+    return NamedTuple(
+        v => (;
+            lims = (;
+                low = minimum(df -> mean(df[!, v]) - nσ * std(df[!, v]), dfs),
+                high = maximum(df -> mean(df[!, v]) + nσ * std(df[!, v]), dfs),
+            ),
+            ticks = WilkinsonTicks(nticks),
+        ) for v in vars
+    )
+end
+
+# Remove some spacing for the pairplots
+function tighten_pairplot_labels!(f; pad = 0)
+    axs = filter(x -> x isa Makie.Axis, f.content)
+    left = filter(ax -> ax.yticklabelsvisible[], axs)
+    bottom = filter(ax -> ax.xticklabelsvisible[], axs)
+    ys = maximum(Makie.tight_yticklabel_spacing!, left)
+    xs = maximum(Makie.tight_xticklabel_spacing!, bottom)
+    foreach(ax -> ax.yticklabelspace = ys + pad, left)
+    foreach(ax -> ax.xticklabelspace = xs + pad, bottom)
+    return f
 end
 
 # %% Analysis for primordial parameters
@@ -86,57 +155,29 @@ df_run_run_moderate_forecast = sample_from_fisher(θ_run_run, F_run_run_forecast
 
 # %% Plotting primordial parameters with running of running
 let
-    scale = 440 / 600
-    f = Figure(size = 0.9 .* (440 / scale, 470 / scale); fontsize = 11 / scale, linewidth = 1)
-
-    gs = GridLayout(f[1, 1])
-
-    pairplot(
-        gs[1:length(primvars), 1:length(primvars)],
-        PairPlots.Series(df_planck_run_run[!, [primvars...]]; color = scenario_attrs[:planck][:color])
-            => (PairPlots.MarginQuantileText(nozero_formatter, fontsize = 9 / scale),),
-        series(df_run_run_conservative[!, [primvars...]]; color = scenario_attrs[:conservative][:color], linestyle = scenario_attrs[:conservative][:linestyle]),
-        series(df_run_run_moderate[!, [primvars...]]; color = scenario_attrs[:moderate][:color], linestyle = scenario_attrs[:moderate][:linestyle]),
-        series(df_run_run_aggressive[!, [primvars...]]; color = scenario_attrs[:aggressive][:color], linestyle = scenario_attrs[:aggressive][:linestyle]),
-        PairPlots.Series(df_planck_run_run[!, [primvars...]]; color = scenario_attrs[:planck][:color])
-            => (PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linestyle = scenario_attrs[:planck][:linestyle], linewidth = 1.5),),
-        labels = Dict(zip(primvars, map(latex, primvars))),
-        bodyaxis = (xgridvisible = true, ygridvisible = true),
-        diagaxis = (xgridvisible = true, ygridvisible = true)
+    # Planck alone is the baseline (grey fill); the scenarios already include the Planck prior
+    corner_plot(
+        "06-pairplot-primordial-run-run.pdf", primvars,
+        [
+            scenario_entry(df_planck_run_run, :reference, "Planck"),
+            scenario_entry(df_run_run_conservative, :conservative),
+            scenario_entry(df_run_run_moderate, :moderate),
+            scenario_entry(df_run_run_aggressive, :aggressive),
+        ]
     )
-    Legend(
-        gs[1, length(primvars)],
-        [[LineElement(; scenario_attrs[:planck]..., linewidth = 2)], [LineElement(; scenario_attrs[scenario]..., linewidth = 2) for scenario in keys(scenarios)]],
-        [["Planck only"], [scenario_labels[scenario] for scenario in keys(scenarios)]], [nothing, "Scenarios"];
-        tellwidth = false, tellheight = false, framevisible = false,
-    )
-    colsize!.(Ref(gs), 1:4, Ref(Aspect(1, 1)))
-    save(joinpath(resultdir, "06-pairplot-primordial-run-run.pdf"), f)
 end
 
 # %% Plotting primordial parameters with running of running forecast
 let
-    scale = 440 / 600
-    f = Figure(size = (440 / scale, 440 / scale); fontsize = 11 / scale, linewidth = 1)
-
-    gs = GridLayout(f[1, 1])
-
-    pairplot(
-        gs[1:length(primvars), 1:length(primvars)],
-        series(df_run_run_moderate[!, [primvars...]]; color = scenario_attrs[:moderate][:color], linestyle = scenario_attrs[:moderate][:linestyle]),
-        series(df_run_run_moderate_forecast[!, [primvars...]]; color = scenario_attrs[:forecast][:color]),
-        labels = Dict(zip(primvars, map(latex, primvars))),
-        bodyaxis = (xgridvisible = true, ygridvisible = true),
-        diagaxis = (xgridvisible = true, ygridvisible = true)
+    # Current data is the baseline (fill), the forecast is compared against it
+    corner_plot(
+        "06-pairplot-primordial-run-run-forecast.pdf", primvars,
+        [
+            scenario_entry(df_run_run_moderate, :moderate, L"1.0\times𝚺_\mathrm{DESI}"),
+            corner_entry(df_run_run_moderate_forecast, L"%$forecast_factor\times 𝚺_\mathrm{DESI}"; color = DEFAULT_COLORS[:moderate][:alternative], linestyle = :dash, fill = false),
+        ];
+        legend_title = "EFT (Moderate)",
     )
-    Legend(
-        gs[1:3, length(primvars)],
-        [[LineElement(; color = scenario_attrs[:moderate][:color], linewidth = 2), LineElement(; color = scenario_attrs[:forecast][:color], linewidth = 2)]],
-        [[L"𝚺_\mathrm{DESI}", L"%$forecast_factor\times 𝚺_\mathrm{DESI}"]], ["EFT (Moderate)"];
-        tellwidth = false, tellheight = false, framevisible = false,
-    )
-    colsize!.(Ref(gs), 1:length(primvars), Ref(Aspect(1, 1)))
-    save(joinpath(resultdir, "06-pairplot-primordial-run-run-forecast.pdf"), f)
 end
 
 # %% Analysis for compressed parameters
@@ -155,31 +196,20 @@ df_comp_agressive = sample_from_fisher(θ_comp, F_comp; F_prior = F_prior_comp_a
 
 # %% Plotting compressed parameters
 let
-    scale = 440 / 600
-    f = Figure(size = (440 / scale, 440 / scale); fontsize = 11 / scale, linewidth = 1)
-
-    gs = GridLayout(f[1, 1])
-
-    pairplot(
-        gs[1:length(compvars), 1:length(compvars)],
-        series(df_comp_conservative[!, [compvars...]]; color = scenario_attrs[:conservative][:color], linestyle = scenario_attrs[:conservative][:linestyle]),
-        series(df_comp_moderate[!, [compvars...]]; color = scenario_attrs[:moderate][:color], linestyle = scenario_attrs[:moderate][:linestyle]),
-        series(df_comp_agressive[!, [compvars...]]; color = scenario_attrs[:aggressive][:color], linestyle = scenario_attrs[:aggressive][:linestyle]),
-        labels = Dict(zip(compvars, map(latex, compvars))),
+    # Three equivalent scenarios without a reference: outlines only
+    corner_plot(
+        "06-pairplot-compressed.pdf", compvars,
+        [
+            scenario_entry(df_comp_conservative, :conservative),
+            scenario_entry(df_comp_moderate, :moderate),
+            scenario_entry(df_comp_agressive, :aggressive),
+        ];
         axis = (;
-            δΔ2star = (; lims = (; low = -0.2, high = 0.2)),
-            δnstar = (; lims = (; low = -0.2, high = 0.2)),
+            δΔ2star = (; lims = (; low = -0.21, high = 0.21)),
+            δnstar = (; lims = (; low = -0.21, high = 0.21)),
         ),
-        bodyaxis = (xgridvisible = true, ygridvisible = true),
-        diagaxis = (xgridvisible = true, ygridvisible = true)
+        legend_title = "Scenarios",
     )
-    Legend(
-        gs[1, length(compvars)],
-        [[LineElement(; scenario_attrs[scenario]..., linewidth = 2) for scenario in keys(scenarios)]],
-        [[scenario_labels[scenario] for scenario in keys(scenarios)]], ["Scenarios"];
-        tellwidth = false, tellheight = false, framevisible = false,
-    )
-    save(joinpath(resultdir, "06-pairplot-compressed.pdf"), f; pt_per_unit = scale)
 end
 
 # %% Analysis for compressed parameters for full DESI range of data
@@ -203,65 +233,40 @@ df_comp_fr_fix = sample_from_fisher(θ_comp_fr[vars_wo_fix], F_comp_fr[vars_wo_f
 
 # %% Plotting compressed parameters for full DESI range of data
 let
-    scale = 440 / 600
-    f = Figure(size = (440 / scale, 310 / scale); fontsize = 11 / scale, linewidth = 1)
-
-    gs = GridLayout(f[1, 1])
-
-    pairplot(
-        gs[1:length(compvars), 1:length(compvars)],
-        series(df_comp_fr_conservative[!, [compvars...]]; color = scenario_attrs[:conservative][:color], linestyle = scenario_attrs[:conservative][:linestyle]),
-        series(df_comp_fr_moderate[!, [compvars...]]; color = scenario_attrs[:moderate][:color], linestyle = scenario_attrs[:moderate][:linestyle]),
-        series(df_comp_fr_aggressive[!, [compvars...]]; color = scenario_attrs[:aggressive][:color], linestyle = scenario_attrs[:aggressive][:linestyle]),
-        series(df_comp_fr_fix[!, [compvars...]]; color = Makie.ColorSchemes.batlowS[2], linestyle = :solid),
-        PairPlots.Series(df_comp_desi[!, [compvars...]]; color = :red) => (PairPlots.Contour(sigmas = [1, 2], bandwidth = 2, linewidth = 2, linestyle = :dot), PairPlots.MarginDensity(bandwidth = 2, linewidth = 2, linestyle = :dot)),
-        labels = Dict(zip(compvars, map(latex, compvars))),
+    # The DESI compressed likelihood is the reference we validate against (grey fill)
+    corner_plot(
+        "06-pairplot-compressed-fullrange.pdf", compvars,
+        [
+            scenario_entry(df_comp_desi, :reference, "DESI (CM+26)"),
+            scenario_entry(df_comp_fr_conservative, :conservative),
+            scenario_entry(df_comp_fr_moderate, :moderate),
+            scenario_entry(df_comp_fr_aggressive, :aggressive),
+            corner_entry(df_comp_fr_fix, "Fix EFT w/o flux"; color = DEFAULT_COLORS[:aggressive][:alternative]),
+        ];
+        legend_rows = 1:2, legend_cols = 3:3, draw_order = [2, 3, 4, 5, 1],
+        legend_kw = (; tellwidth = true, halign = :center),
         axis = (;
-            δΔ2star = (; lims = (; low = -0.2, high = 0.2)),
-            δnstar = (; lims = (; low = -0.2, high = 0.2)),
+            δΔ2star = (; lims = (; low = -0.21, high = 0.21)),
+            δnstar = (; lims = (; low = -0.21, high = 0.21)),
         ),
-        bodyaxis = (xgridvisible = true, ygridvisible = true),
-        diagaxis = (xgridvisible = true, ygridvisible = true)
     )
-    Legend(
-        gs[1:2, length(compvars) + 1],
-        [[LineElement(; color = :red, linewidth = 2, linestyle = :dot), LineElement(; color = Makie.ColorSchemes.batlowS[2], linewidth = 2)], [LineElement(; scenario_attrs[scenario]..., linewidth = 2) for scenario in keys(scenarios)]],
-        [["DESI (Chaves-Montero+26)", "Fix EFT w/o flux"], [scenario_labels[scenario] for scenario in keys(scenarios)]], [nothing, "Scenarios"];
-        tellwidth = true, tellheight = false,
-        # padding = (0.0f0, 0.0f0, 0.0f0, -20.0f0),
-        position = :ct, framevisible = false #, groupgap = 0, titlegap = 0
-    )
-    colsize!.(Ref(gs), 1:2, Ref(Aspect(1, 1)))
-    save(joinpath(resultdir, "06-pairplot-compressed-fullrange.pdf"), f; pt_per_unit = scale)
 end
 
 # %% Plotting compressed parameters for full vs restricted range
 let
-    scale = 440 / 600
-    f = Figure(size = 0.9 .* (440 / scale, 320 / scale); fontsize = 11 / scale, linewidth = 1)
-
-    gs = GridLayout(f[1, 1])
-
-    pairplot(
-        gs[1:length(compvars), 1:length(compvars)],
-        series(df_comp_moderate[!, [compvars...]]; color = scenario_attrs[:moderate][:color]),
-        series(df_comp_fr_moderate[!, [compvars...]]; color = Makie.ColorSchemes.batlowS[4]),
-        labels = Dict(zip(compvars, map(latex, compvars))),
+    # The restricted range used in the paper is the baseline, the full range is compared against it
+    corner_plot(
+        "06-pairplot-compressed-fullrange-comparison.pdf", compvars,
+        [
+            scenario_entry(df_comp_moderate, :moderate, "Restricted"),
+            corner_entry(df_comp_fr_moderate, "Full range"; color = DEFAULT_COLORS[:moderate][:alternative], fill = false, linestyle = :dash),
+        ];
         axis = (;
-            δΔ2star = (; lims = (; low = -0.2, high = 0.2)),
-            δnstar = (; lims = (; low = -0.2, high = 0.2)),
+            δΔ2star = (; lims = (; low = -0.21, high = 0.21)),
+            δnstar = (; lims = (; low = -0.21, high = 0.21)),
         ),
-        bodyaxis = (xgridvisible = true, ygridvisible = true),
-        diagaxis = (xgridvisible = true, ygridvisible = true)
+        legend_title = "EFT (Moderate)",
     )
-    Legend(
-        gs[1:2, 3],
-        [[LineElement(; color = scenario_attrs[:moderate][:color], linewidth = 2), LineElement(; color = Makie.ColorSchemes.batlowS[4], linewidth = 2)]],
-        [["Restricted", "Full range"]], ["EFT (Moderate)"];
-        tellwidth = true, tellheight = false, framevisible = false,
-    )
-    colsize!.(Ref(gs), 1:2, Ref(Aspect(1, 1)))
-    save(joinpath(resultdir, "06-pairplot-compressed-fullrange-comparison.pdf"), f; pt_per_unit = scale)
 end
 
 # %% Analysis in primordial parameters using the compressed parameter approach
@@ -336,57 +341,28 @@ df_run_moderate_delta = copy(df_run_moderate)
 # end
 
 let
-    scale = 440 / 600
-    f = Figure(size = (440 / scale, 440 / scale); fontsize = 11 / scale, linewidth = 1)
-
-    gs = GridLayout(f[1, 1])
-
-    pairplot(
-        gs[1:length(primvars), 1:length(primvars)],
-        series(df_planck_comp_run_run_moderate[!, [primvars...]]; color = :darkmagenta),
-        series(df_planck_comp_curv_run_run_moderate[!, [primvars...]]; color = :forestgreen),
-        series(df_run_run_moderate_delta[!, [primvars...]]; color = scenario_attrs[:moderate][:color], linestyle = scenario_attrs[:moderate][:linestyle]),
-        labels = Dict(zip(primvars, map(latex, primvars))),
-        bodyaxis = (xgridvisible = true, ygridvisible = true),
-        diagaxis = (xgridvisible = true, ygridvisible = true)
+    # The full EFT analysis is the baseline, the two compressed approaches are compared against it
+    f = Figure()
+    corner_plot(
+        "06-pairplot-primordial-compressed-comparison.pdf", (:Aₛ1e9, :nₛ, :αₛ),
+        [
+            scenario_entry(df_run_moderate_delta, :moderate, "EFT"),
+            scenario_entry(df_planck_comp_run_moderate, :compressed, L"Compressed $\{\Delta_\star^2, n_\star\}$"),
+            corner_entry(df_planck_comp_curv_run_moderate, L"Compressed $\{\Delta_\star^2, n_\star, \alpha_\star\}$"; color = DEFAULT_COLORS[:compressed][:alternative], fill = false, linestyle = :dash),
+        ];
+        showlegend = false, draw_order = [2, 3, 1], panel = 50, f = nothing, gs = GridLayout(f[1, 1], valign = :top)
     )
-    Legend(
-        gs[1, 3:4],
-        [LineElement(; scenario_attrs[:moderate]..., linewidth = 2), LineElement(; color = :darkmagenta, linewidth = 2), LineElement(; color = :forestgreen, linewidth = 2)],
-        ["EFT", L"Compressed $\{\Delta_\star^2, n_\star\}$", L"Compressed $\{\Delta_\star^2, n_\star, \alpha_\star\}$"];
-        tellwidth = false, tellheight = false, position = :ct, framevisible = false, groupgap = 0,
+    corner_plot(
+        "06-pairplot-primordial-compressed-comparison.pdf", primvars,
+        [
+            scenario_entry(df_run_run_moderate_delta, :moderate, "EFT"),
+            scenario_entry(df_planck_comp_run_run_moderate, :compressed, L"Compressed $\{\Delta_\star^2, n_\star\}$"),
+            corner_entry(df_planck_comp_curv_run_run_moderate, L"Compressed $\{\Delta_\star^2, n_\star, \alpha_\star\}$"; color = DEFAULT_COLORS[:compressed][:alternative], fill = false, linestyle = :dash),
+        ];
+        legend_cols = 3:4, legend_rows = 1:2, legend_kw = (; margin = (0, -15, 0, -25)), draw_order = [2, 3, 1], panel = 50, f = f, gs = GridLayout(f[1, 2], valign = :top)
     )
-    colsize!.(Ref(gs), 1:4, Ref(Aspect(1, 1)))
-    save(joinpath(resultdir, "06-pairplot-primordial-compressed-comparison.pdf"), f; pt_per_unit = scale)
-    f
 end
 
-let
-    scale = 440 / 600
-    f = Figure(size = (440 / scale, 440 / scale); fontsize = 11 / scale, linewidth = 1)
-
-    gs = GridLayout(f[1, 1])
-    vars = [:Aₛ1e9, :nₛ, :αₛ]
-
-    pairplot(
-        gs[1:length(vars), 1:length(vars)],
-        series(df_planck_comp_run_moderate[!, vars]; color = :darkmagenta),
-        series(df_planck_comp_curv_run_moderate[!, vars]; color = :forestgreen),
-        series(df_run_moderate_delta[!, vars]; color = scenario_attrs[:moderate][:color], linestyle = scenario_attrs[:moderate][:linestyle]),
-        labels = Dict(zip(vars, map(latex, vars))),
-        bodyaxis = (xgridvisible = true, ygridvisible = true),
-        diagaxis = (xgridvisible = true, ygridvisible = true)
-    )
-    Legend(
-        gs[1, 2:3],
-        [LineElement(; scenario_attrs[:moderate]..., linewidth = 2), LineElement(; color = :darkmagenta, linewidth = 2), LineElement(; color = :forestgreen, linewidth = 2)],
-        ["EFT", L"Compressed $\{\Delta_\star^2, n_\star\}$", L"Compressed $\{\Delta_\star^2, n_\star, \alpha_\star\}$"];
-        tellwidth = false, tellheight = false, position = :ct, framevisible = false, groupgap = 0, valign = :top
-    )
-    colsize!.(Ref(gs), 1:3, Ref(Aspect(1, 1)))
-    save(joinpath(resultdir, "06-pairplot-primordial-compressed-comparison-running-only.pdf"), f; pt_per_unit = scale)
-    f
-end
 # %% PCA analysis in primordial parameters with running of running
 @info "PCA analysis in primordial parameters with running of running"
 plot_corr_and_pca(joinpath(resultdir, "06-run-run"), F_run_run; idx_split = 4)
@@ -398,15 +374,13 @@ plot_corr_and_pca(joinpath(resultdir, "06-compressed"), F_comp; idx_split = 2)
 # %% Example linear power spectra plot
 @info "Plotting example linear power spectra for different αₛ and βₛ values..."
 let
-    f = Figure(size = (440, 440); fontsize = 11, palette = (; color = Makie.ColorSchemes.batlow10))
+    f = Figure(palette = (; color = Makie.ColorSchemes.batlow10))
     ax = Makie.Axis(
         f[1, 1],
         xscale = log10, yscale = log10,
         xlabel = L"k\quad \left[h\;\mathrm{Mpc}^{-1}\right]", ylabel = L"\frac{k^3}{2\pi^2}\,P(k)",
         limits = ((1.0e-1, 1.0e2), (1.0e-1, 1.0e3)),
-        yminorticksvisible = true, yminorgridvisible = true,
         yminorticks = IntervalsBetween(9),
-        xminorticksvisible = true, xminorgridvisible = true,
         xminorticks = IntervalsBetween(9),
     )
 
@@ -419,7 +393,7 @@ let
                 linewidth = 1.5
             ), L" \alpha_\mathrm{s} = %$(@sprintf(\"%+1.3f\",i[:αₛ])),\; \beta_\mathrm{s} = %$(@sprintf(\"%+1.3f\",i[:βₛ]))"
     end
-    axislegend(ax, first.(ls), last.(ls), orientation = :horizontal, nbanks = 3, labelsize = 7, rowgap = 0, colgap = 3, position = :rt)
+    axislegend(ax, first.(ls), last.(ls), orientation = :horizontal, nbanks = 5, position = :lt)
 
     save(joinpath(resultdir, "06-example-ps-run-run.pdf"), f)
     f

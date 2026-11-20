@@ -103,66 +103,46 @@ end
 # %% Plot of the mock 1D power spectrum
 @info "Create various plots..."
 let
-    f = Figure(size = 0.9 .* (440, 250); fontsize = 11, palette = (color = cgrad(:batlow, length(zs); categorical = true),), linewidth = 1.0)
+    f = Figure(size = (0.8 * PLOT_DEFAULT_WIDTH, 0.8 * PLOT_DEFAULT_HEIGHT))
     ax1 = Makie.Axis(
         f[1, 1];
         yscale = log10,
         xlabel = L"k \quad \left[\mathrm{s}\,\mathrm{km}^{-1}\right]",
         ylabel = L"k \; P_{\mathrm{1D}}(k) / \pi",
-        limits = ((0.0, 0.03), (1.0e-2, 1.0e0)),
-        yticks = LogTicks(-2:0),
-        yminorticksvisible = true, yminorgridvisible = true,
-        yminorticks = IntervalsBetween(9),
+        limits = ((0.0, 0.03), (0.8e-2, 0.8)),
+        yticks = LogTicks(-2:0), yminorticks = IntervalsBetween(9),
     )
 
-    map(Iterators.reverse(enumerate(zs))) do (i_z, z)
+    foreach(enumerate(zs)) do (i_z, z)
         # First plot
+        label = L"z = %$(string(z))"
         lines!(
-            ax1,
-            qs[i_z],
-            qs[i_z] .* ps1d_full[i_z] / π;
-            color = Cycled(i_z),
+            ax1, qs[i_z], qs[i_z] .* ps1d_full[i_z] / π;
+            color = zcolor(length(zs))[i_z]
         )
         lines!(
-            ax1,
-            qs[i_z],
-            qs[i_z] .* ps1d_eft[i_z] / π;
-            color = Cycled(i_z),
-            linestyle = :dot
+            ax1, qs[i_z], qs[i_z] .* ps1d_eft[i_z] / π;
+            color = zcolor(length(zs))[i_z], linestyle = :dot
         )
         errorbars!(
-            ax1,
-            data_mock.qs[i_z],
-            data_mock.qs[i_z] .* data_mock.flux𝐏[i_z] / π,
-            data_mock.qs[i_z] .* data_mock.σ[i_z] / π,
-            whiskerwidth = 3,
-            linewidth = 0.2,
-            color = :black
+            ax1, data_mock.qs[i_z], data_mock.qs[i_z] .* data_mock.flux𝐏[i_z] / π, data_mock.qs[i_z] .* data_mock.σ[i_z] / π;
+            color = :black, linewidth = 0.4, whiskerwidth = 1.5
         )
         scatter!(
-            ax1,
-            data_mock.qs[i_z],
-            data_mock.qs[i_z] .* data_mock.flux𝐏[i_z] / π,
-            color = Cycled(i_z),
-            strokecolor = :black,
-            strokewidth = 0.2,
-            markersize = 3,
+            ax1, data_mock.qs[i_z], data_mock.qs[i_z] .* data_mock.flux𝐏[i_z] / π; color = zcolor(length(zs))[i_z], markersize = 3, label, strokewidth = 0.4
         )
     end
 
+    axislegend(ax1, L"Mock ($1\sigma$ DESI)"; position = :lt, orientation = :horizontal, nbanks = 2, merge = true, patchsize = (9, 9))
+
     axislegend(
         ax1,
-        [
-            [MarkerElement(marker = :circle, color = Cycled(i_z), strokecolor = :black, strokewidth = 0.5) for (i_z, z) in Iterators.reverse(enumerate(zs))]...,
-            LineElement(), LineElement(linestyle = :dot),
-        ],
-        [[L"z = %$(string(z))" for z in reverse(zs)]..., "Full model", "EFT only"];
-        # ["Redshifts", "Lines"];
-        rowgap = 0, nbanks = 2, position = :lt, titlesize = 9, labelsize = 9, orientation = :horizontal
+        [LineElement(), LineElement(linestyle = :dot)],
+        ["Full", "EFT only"], "Model";
+        nbanks = 1, position = :rt, orientation = :vertical
     )
-    # colgap!(f.layout, 5)
 
-    save("$resultdir/02-mock-ps1d.pdf", f; backend = CairoMakie, pt_per_unit = 1.0)
+    save("$resultdir/02-mock-ps1d.pdf", f)
     f
 end
 
@@ -171,55 +151,36 @@ let
     qsplot = [logrange(extrema(data_mock_full.qs[i])..., 1000) for i in eachindex(zs_full)]
     ps1d_plot = flux𝐏(data_mock_full, lyman_input; qs = qsplot)
 
-    f = Figure(size = 0.9 .* (440, 250); fontsize = 11, palette = (color = cgrad(:batlow, length(zs_full); categorical = true),), linewidth = 1.0)
+    f = Figure(size = (0.8 * PLOT_DEFAULT_WIDTH, 0.8 * PLOT_DEFAULT_HEIGHT))
     ax1 = Makie.Axis(
         f[1, 1];
         yscale = log10,
         xlabel = L"k \quad \left[\mathrm{s}\,\mathrm{km}^{-1}\right]",
-        ylabel = L"k \; P_\mathrm{1D}(k) / \pi",
-        limits = ((0.0, 0.045), (8.0e-3, 2.0e0)),
-        yticks = LogTicks(-3:1),
-        yminorticksvisible = true, yminorgridvisible = true,
-        yminorticks = IntervalsBetween(9),
+        ylabel = L"k \; P_{\mathrm{1D}}(k) / \pi",
+        limits = ((0.0, 0.045), (0.8e-2, 1.5)),
+        yticks = LogTicks(-2:0), yminorticks = IntervalsBetween(9),
     )
 
-    map(Iterators.reverse(enumerate(zs_full))) do (i_z, z)
+    foreach(enumerate(zs_full)) do (i_z, z)
+        # First plot
+        label = L"z = %$(string(z))"
+        band!(
+            ax1, data_mock_full.qs[i_z], map(op -> op(data_mock_full.qs[i_z] .* data_mock_full.flux𝐏[i_z] / π, data_mock_full.qs[i_z] .* data_mock_full.σ[i_z] / π), [-, +])...;
+            color = zcolor(length(zs_full))[i_z], alpha = 0.3, label
+        )
         lines!(
-            ax1,
-            qsplot[i_z],
-            qsplot[i_z] .* ps1d_plot[i_z] / π;
-            color = Cycled(i_z),
-            linestyle = :solid
+            ax1, qsplot[i_z], qsplot[i_z] .* ps1d_plot[i_z] / π;
+            color = zcolor(length(zs_full))[i_z]
         )
-        errorbars!(
-            ax1,
-            data_mock_full.qs[i_z],
-            data_mock_full.qs[i_z] .* data_mock_full.flux𝐏[i_z] / π,
-            data_mock_full.qs[i_z] .* data_mock_full.σ[i_z] / π,
-            whiskerwidth = 3,
-            linewidth = 0.2,
-            color = :black
-        )
+
         scatter!(
-            ax1,
-            data_mock_full.qs[i_z],
-            data_mock_full.qs[i_z] .* data_mock_full.flux𝐏[i_z] / π,
-            color = Cycled(i_z),
-            strokecolor = :black,
-            strokewidth = 0.2,
-            markersize = 3,
+            ax1, data_mock_full.qs[i_z], data_mock_full.qs[i_z] .* data_mock_full.flux𝐏[i_z] / π; color = zcolor(length(zs_full))[i_z], markersize = 3, label, strokewidth = 0.4
         )
     end
 
-    axislegend(
-        ax1,
-        [MarkerElement(marker = :circle, color = Cycled(i_z), strokecolor = :black, strokewidth = 0.4, markersize = 6) for (i_z, z) in Iterators.reverse(enumerate(zs_full))],
-        [L"z = %$(string(z))" for z in reverse(zs_full)];
-        rowgap = 0, nbanks = 2, position = :lt, labelsize = 7, orientation = :horizontal, patchlabelgap = 0
-    )
-    # colgap!(f.layout, 5)
+    axislegend(ax1; position = :lt, orientation = :horizontal, nbanks = 3, merge = true)
 
-    save("$resultdir/02-mock-ps1d-fr.pdf", f; backend = CairoMakie, pt_per_unit = 1.0)
+    save("$resultdir/02-mock-ps1d-fr.pdf", f)
     f
 end
 
@@ -228,38 +189,36 @@ let
     i_z1 = 1 # z = 2.6
     i_z2 = 6 # z = 3.6
     i_zs = [i_z1, i_z2]
-    colors = cgrad(:batlow, length(zs); categorical = true)
-    c3 = :black
+    colors = zcolor(length(zs))
+    c3 = (:black, 0.5)
+    c3label = (:black, 0.8)
 
     qs = range(0.001, 0.04, length = 1000)
 
-
-    f = Figure(size = (440, 500); fontsize = 9)
+    f = Figure(size = (PLOT_DEFAULT_WIDTH, 1.5 * PLOT_DEFAULT_HEIGHT))
 
     ax1 = Makie.Axis(f[1, 1]; title = L"C_\text{Lyα‐SiIII}")
+    vlines!(ax1, metals_nt.k_SiIII; linestyle = :dot, color = c3, linewidth = 0.8)
+    text!(ax1, metals_nt.k_SiIII, 1.15, text = L"k_{\text{SiIII}}", align = (:left, :top), color = c3label, offset = (2, 0))
     for i in i_zs
         lines!(
             ax1, qs, first.(MetalContaminants(; f_SiIII = metals_nt.f_SiIII, k_SiIII = metals_nt.k_SiIII).(qs, data_mock.F̄s[i]));
             label = L"z = %$(zs[i])", color = colors[i]
         )
     end
-    vlines!(ax1, metals_nt.k_SiIII; linewidth = 1, linestyle = :dot, color = c3)
-    axislegend(ax1, [LineElement(color = c3, linestyle = :dot, linewidth = 1)], [L"k_{\text{SiIII}}"]; padding = (3, 3, 0, 0))
 
     ax2 = Makie.Axis(f[1, 2]; title = L"C_\text{Lyα‐SiII}")
+    vlines!(ax2, metals_nt.k_SiII; linestyle = :dot, color = c3, linewidth = 0.8)
+    text!(ax2, metals_nt.k_SiII, 1.15, text = L"k_{\text{SiII}}", align = (:left, :top), color = c3label, offset = (2, 0))
     for i in i_zs
         lines!(
             ax2, qs, first.(MetalContaminants(; f_SiII = metals_nt.f_SiII, k_SiII = metals_nt.k_SiII, r_SiIIa = metals_nt.r_SiIIa).(qs, data_mock.F̄s[i]));
             label = L"z = %$(zs[i])", color = colors[i]
         )
     end
-    vlines!(ax2, metals_nt.k_SiII; linewidth = 1, linestyle = :dot, color = c3)
-    axislegend(ax2, [LineElement(color = c3, linestyle = :dot, linewidth = 1)], [L"k_{\text{SiII}}"]; padding = (3, 3, 0, 0))
-    linkyaxes!(ax1, ax2)
 
     ax3 = Makie.Axis(f[2, 1]; title = L"C_\text{SiII‐SiIII}")
-    ylims!(ax3, 0.89, 1.11)
-
+    # ylims!(ax3, 0.89, 1.11)
     for i in i_zs
         lines!(
             ax3, qs,
@@ -268,47 +227,38 @@ let
             label = L"z = %$(zs[i])", color = colors[i]
         )
     end
-    linkxaxes!(ax1, ax3)
 
     ax4 = Makie.Axis(f[2, 2]; title = L"C_\text{SiII‐SiII}\text{ (additive)}", ylabel = L"\left[\mathrm{km}\,\mathrm{s}^{-1}\right]")
-
+    vlines!(ax4, metals_nt.k_SiII_SiII; linestyle = :dot, color = c3, linewidth = 0.8)
+    text!(ax4, metals_nt.k_SiII_SiII, 1.5, text = L"k_{\text{SiII‐SiII}}", align = (:left, :top), color = c3label, offset = (2, 0))
     for i in i_zs
         lines!(
             ax4, qs, last.(MetalContaminants(; f_SiII_SiII = metals_nt.f_SiII_SiII, k_SiII_SiII = metals_nt.k_SiII_SiII).(qs, data_mock.F̄s[i])), label = L"z = %$(zs[i])", color = colors[i]
         )
     end
-    vlines!(ax4, metals_nt.k_SiII_SiII; linewidth = 1, linestyle = :dot, color = c3)
-    axislegend(ax4, [LineElement(color = c3, linestyle = :dot, linewidth = 1)], [L"k_{\text{SiII‐SiII}}"]; padding = (3, 3, 0, 0))
-    linkxaxes!(ax2, ax4)
 
-    ax5 = Makie.Axis(f[3, 1:2]; title = L"C_\text{HCD}")
+    ax5 = Makie.Axis(f[3, 1]; title = L"C_\text{HCD}", xlabel = L"k \quad \left[\mathrm{s}\,\mathrm{km}^{-1}\right]")
     hcd_absorbers = LoopsInTheForest.hcd_absorbers.(zs, Ref(fluxinput.hcds))
     for i in i_zs
-        lines!(
-            ax5, qs, broadcast(q -> (1 + sum(a -> a(q), hcd_absorbers[i])), qs), label = L"z = %$(zs[i])", color = colors[i]
-        )
+        lines!(ax5, qs, broadcast(q -> (1 + sum(a -> a(q), hcd_absorbers[i])), qs), label = L"z = %$(zs[i])", color = colors[i])
     end
 
-    linestyles = [:dot, :dash, :dashdot, :dashdotdot]
-    for (i, a) in enumerate(hcd_absorbers[i_z1])
-        lines!(
-            ax5, qs, 1 .+ a.(qs), color = colors[i_z1], alpha = 0.5, linestyle = linestyles[i], linewidth = 1
-        )
+    ax6 = Makie.Axis(f[3, 2]; title = L"C_\text{HCD}\text{ (components at }z=%$(zs[i_z1])\text{)}", xlabel = L"k \quad \left[\mathrm{s}\,\mathrm{km}^{-1}\right]")
+    foreach(enumerate(hcd_absorbers[i_z1])) do (i, a)
+        l = lines!(ax6, qs, 1 .+ a.(qs), color = Cycled(i), label = string(propertynames(fluxinput.hcds)[i]))
+        translate!(l, 0, 0, 4 - i)
     end
+    axislegend(ax6)
 
-    axislegend(
-        ax5,
-        [LineElement(color = colors[i_z1], alpha = 0.5, linestyle = linestyles[i], linewidth = 1) for i in 1:length(hcd_absorbers[i_z1])],
-        [string.(propertynames(fluxinput.hcds))...];
-        padding = (3, 3, 0, 0), rowgap = 0
-    )
-    f
+    linkyaxes!(ax1, ax2, ax3)
+    linkyaxes!(ax5, ax6)
+    linkxaxes!(ax1, ax2, ax3, ax4, ax5, ax6)
 
-    Label(f[1:2, 0], text = "Metal contaminations", fontsize = 11, rotation = pi / 2)
-    Label(f[3, 0], text = "HCD contamination", fontsize = 11, rotation = pi / 2)
-    Label(f[end + 1, 1:end], text = L"k \quad \left[\mathrm{s}\,\mathrm{km}^{-1}\right]", fontsize = 11)
+
+    Label(f[1:2, 0], text = "Metal contamination", rotation = pi / 2, tellheight = false)
+    Label(f[3, 0], text = "HCD contamination", rotation = pi / 2, tellheight = false)
     Legend(
-        f[end + 1, 1:end],
+        f[4, 1:2],
         [ax1, ax2, ax3, ax4, ax5];
         orientation = :horizontal, tellheight = true, frame = false, merge = true
     )
