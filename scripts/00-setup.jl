@@ -370,7 +370,7 @@ function mytheme(; fontsize = 11)
         ),
         Legend = (;
             framevisible = false, framewidth = 0.6, framecolor = (:black, 0.12), labelsize = size - 1, titlesize = size - 1, titlefont = :regular,
-            patchsize = (16, size - 1), rowgap = 5, colgap = 8, titlegap = 5, padding = (4, 4, 4, 4), titlehalign = :left,
+            patchsize = (16, size - 1), rowgap = 5, colgap = 8, groupgap = 8, titlegap = 5, padding = (4, 4, 4, 4), titlehalign = :left,
         ),
         Colorbar = (;
             tickalign = 0, ticksize = 3.5, tickwidth = 0.6, spinewidth = 0.6, size = 8, ticklabelsize = size - 1,

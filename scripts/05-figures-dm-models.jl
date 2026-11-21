@@ -176,16 +176,16 @@ let
     end
 
     axislegend(
-        ax, plot_eft, [@sprintf("β = %+.2f", β) |> latexstring for β in βs];
-        position = :lt, #padding = (8, 4, 0, 0), rowgap = 3
+        ax, plot_eft, [@sprintf("β = %+.2f", β) |> latexstring for β in βs], @sprintf("\\gamma = %+.2f", γ_wdm) |> latexstring;
+        position = :lt, padding = (8, 4, 0, 0), rowgap = 3
     )
     axislegend(
-        ax2, plot_eft2, [@sprintf("γ = %+.2f", γ) |> latexstring for γ in γs],
-        position = :lt, #padding = (8, 4, 0, 0), rowgap = 3
+        ax2, plot_eft2, [@sprintf("γ = %+.2f", γ) |> latexstring for γ in γs], @sprintf("\\beta = %+.2f", β_wdm) |> latexstring,
+        position = :lt, padding = (8, 4, 0, 0), rowgap = 3
     )
 
-    text!(ax, 30, 0.04; text = @sprintf("\\gamma = %+.2f", γ_wdm) |> latexstring, align = (:right, :bottom))
-    text!(ax2, 30, 0.04; text = @sprintf("\\beta = %+.2f", β_wdm) |> latexstring, align = (:right, :bottom))
+    text!(ax, 0.97, 0.03; space = :relative, text = "Moderate", align = (:right, :bottom))
+    text!(ax2, 0.97, 0.03; space = :relative, text = "Moderate", align = (:right, :bottom))
 
     linkaxes!(ax, ax2)
 
@@ -253,7 +253,7 @@ let
         axislegend(
             axs[i],
             [plots[2], plots[1]],
-            [L"1.0 \times 𝚺_\mathrm{DESI}", L"%$forecast_factor \times 𝚺_\mathrm{DESI}"],
+            [L"1.0 \times 𝚺_\text{DESI DR1}^\text{1D‐Lyα}", L"%$forecast_factor \times 𝚺_\text{DESI DR1}^\text{1D‐Lyα}"],
             position = :lt, framevisible = true, patchsize = (13, 13), rowgap = 3
         )
     end

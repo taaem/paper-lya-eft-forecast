@@ -53,28 +53,32 @@ scenario_entry(df, s, name = scenario_labels[s]; kw...) = corner_entry(df, name;
 function corner_plot(
         file, vars, entries;
         size = (PLOT_DEFAULT_WIDTH, PLOT_DEFAULT_WIDTH), f = Figure(; size), gs = GridLayout(f[1, 1]),
-        axis = pairplot_axis(vars, (e.df for e in entries)...),
-        showlegend = true, legend_rows = 1:1, legend_cols = length(vars):length(vars), legend_title = nothing,
-        legend_kw = (;), panel = PLOT_DEFAULT_CORNER_PANEL, draw_order = eachindex(entries)
+        axis = nothing, draw_order = nothing,
+        showlegend = true, legend_rows = 1:1, legend_cols = length(vars):length(vars),
+        legend_kw = (;), panel = PLOT_DEFAULT_CORNER_PANEL
     )
     vars = collect(vars)
     n = length(vars)
 
+    entries_vec = reduce(vcat, last.(entries))
+    axis = something(axis, pairplot_axis(vars, (e.df for e in entries_vec)...))
+    draw_order = something(draw_order, eachindex(entries_vec))
+
     pairplot(
         gs[1:n, 1:n],
-        [fills(e.df[!, vars], e.contourfcolor, sigma) for e in entries[draw_order], sigma in reverse(CONTOUR_SIGMAS) if e.fill]...,
-        [outlines(e.df[!, vars], e.color; sigmas = e.fill ? [2] : [1, 2], e.textcolor, e.linecolor, e.linewidth, e.linestyle) for e in entries]...,
+        [fills(e.df[!, vars], e.contourfcolor, sigma) for e in entries_vec[draw_order], sigma in reverse(CONTOUR_SIGMAS) if e.fill]...,
+        [outlines(e.df[!, vars], e.color; sigmas = e.fill ? [2] : [1, 2], e.textcolor, e.linecolor, e.linewidth, e.linestyle) for e in entries_vec]...,
         labels = Dict(zip(vars, map(latex, vars))),
         axis = axis,
         diagaxis = (; titlelineheight = 0.9),
     )
-    elements = map(entries) do e
-        e.fill ? PolyElement(color = e.contourfcolor, alpha = REFERENCE_ALPHA) : LineElement(color = e.linecolor, linestyle = e.linestyle)
-    end
+
+    element(e) = e.fill ? PolyElement(color = e.contourfcolor, alpha = REFERENCE_ALPHA) : LineElement(color = e.linecolor, linestyle = e.linestyle)
+
     if showlegend
         Legend(
-            gs[legend_rows, legend_cols], elements, [e.label for e in entries], legend_title;
-            tellwidth = false, tellheight = false, framevisible = false,
+            gs[legend_rows, legend_cols], map(e -> element.(e), last.(entries)), map(e -> getproperty.(e, :label), last.(entries)), first.(entries);
+            tellwidth = false, tellheight = false, framevisible = false, gridshalign = :left,
             halign = :right, valign = :top, legend_kw...,
         )
     end
@@ -159,10 +163,12 @@ let
     corner_plot(
         "06-pairplot-primordial-run-run.pdf", primvars,
         [
-            scenario_entry(df_planck_run_run, :reference, "Planck"),
-            scenario_entry(df_run_run_conservative, :conservative),
-            scenario_entry(df_run_run_moderate, :moderate),
-            scenario_entry(df_run_run_aggressive, :aggressive),
+            nothing => [scenario_entry(df_planck_run_run, :reference, "Planck 2018")],
+            "Planck 2018 + 1D-Lyα (mock)" => [
+                scenario_entry(df_run_run_conservative, :conservative),
+                scenario_entry(df_run_run_moderate, :moderate),
+                scenario_entry(df_run_run_aggressive, :aggressive),
+            ],
         ]
     )
 end
@@ -173,10 +179,11 @@ let
     corner_plot(
         "06-pairplot-primordial-run-run-forecast.pdf", primvars,
         [
-            scenario_entry(df_run_run_moderate, :moderate, L"1.0\times𝚺_\mathrm{DESI}"),
-            corner_entry(df_run_run_moderate_forecast, L"%$forecast_factor\times 𝚺_\mathrm{DESI}"; color = DEFAULT_COLORS[:moderate][:alternative], linestyle = :dash, fill = false),
-        ];
-        legend_title = "EFT (Moderate)",
+            "Planck 2018 + 1D-Lyα (Moderate, mock)" => [
+                scenario_entry(df_run_run_moderate, :moderate, L"1.0\times𝚺_\text{DESI DR1}^\text{1D‐Lyα}"),
+                corner_entry(df_run_run_moderate_forecast, L"%$forecast_factor\times 𝚺_\text{DESI DR1}^\text{1D‐Lyα}"; color = DEFAULT_COLORS[:moderate][:alternative], linestyle = :dash, fill = false),
+            ],
+        ]
     )
 end
 
@@ -200,15 +207,17 @@ let
     corner_plot(
         "06-pairplot-compressed.pdf", compvars,
         [
-            scenario_entry(df_comp_conservative, :conservative),
-            scenario_entry(df_comp_moderate, :moderate),
-            scenario_entry(df_comp_agressive, :aggressive),
+            "1D-Lyα EFT (mock)" => [
+                scenario_entry(df_comp_conservative, :conservative),
+                scenario_entry(df_comp_moderate, :moderate),
+                scenario_entry(df_comp_agressive, :aggressive),
+            ],
         ];
+        legend_kw = (; margin = (0, -10, 0, -30)),
         axis = (;
             δΔ2star = (; lims = (; low = -0.21, high = 0.21)),
             δnstar = (; lims = (; low = -0.21, high = 0.21)),
         ),
-        legend_title = "Scenarios",
     )
 end
 
@@ -237,11 +246,13 @@ let
     corner_plot(
         "06-pairplot-compressed-fullrange.pdf", compvars,
         [
-            scenario_entry(df_comp_desi, :reference, "DESI (CM+26)"),
-            scenario_entry(df_comp_fr_conservative, :conservative),
-            scenario_entry(df_comp_fr_moderate, :moderate),
-            scenario_entry(df_comp_fr_aggressive, :aggressive),
-            corner_entry(df_comp_fr_fix, "Fix EFT w/o flux"; color = DEFAULT_COLORS[:aggressive][:alternative]),
+            nothing => [scenario_entry(df_comp_desi, :reference, "DESI DR1 (CM+26)")],
+            "1D-Lyα EFT (full range, mock)" => [
+                scenario_entry(df_comp_fr_conservative, :conservative),
+                scenario_entry(df_comp_fr_moderate, :moderate),
+                scenario_entry(df_comp_fr_aggressive, :aggressive),
+                corner_entry(df_comp_fr_fix, "Fix EFT w/o flux"; color = DEFAULT_COLORS[:aggressive][:alternative]),
+            ],
         ];
         legend_rows = 1:2, legend_cols = 3:3, draw_order = [2, 3, 4, 5, 1],
         legend_kw = (; tellwidth = true, halign = :center),
@@ -258,14 +269,16 @@ let
     corner_plot(
         "06-pairplot-compressed-fullrange-comparison.pdf", compvars,
         [
-            scenario_entry(df_comp_moderate, :moderate, "Restricted"),
-            corner_entry(df_comp_fr_moderate, "Full range"; color = DEFAULT_COLORS[:moderate][:alternative], fill = false, linestyle = :dash),
+            "1D-Lyα EFT (Moderate, mock)" => [
+                scenario_entry(df_comp_moderate, :moderate, "Restricted range"),
+                corner_entry(df_comp_fr_moderate, "Full range"; color = DEFAULT_COLORS[:moderate][:alternative], fill = false, linestyle = :dash),
+            ],
         ];
+        legend_cols = 3:3, legend_kw = (; tellwidth = true),
         axis = (;
             δΔ2star = (; lims = (; low = -0.21, high = 0.21)),
             δnstar = (; lims = (; low = -0.21, high = 0.21)),
         ),
-        legend_title = "EFT (Moderate)",
     )
 end
 
@@ -346,20 +359,24 @@ let
     corner_plot(
         "06-pairplot-primordial-compressed-comparison.pdf", (:Aₛ1e9, :nₛ, :αₛ),
         [
-            scenario_entry(df_run_moderate_delta, :moderate, "EFT"),
-            scenario_entry(df_planck_comp_run_moderate, :compressed, L"Compressed $\{\Delta_\star^2, n_\star\}$"),
-            corner_entry(df_planck_comp_curv_run_moderate, L"Compressed $\{\Delta_\star^2, n_\star, \alpha_\star\}$"; color = DEFAULT_COLORS[:compressed][:alternative], fill = false, linestyle = :dash),
+            nothing => [
+                scenario_entry(df_run_moderate_delta, :moderate, "EFT"),
+                scenario_entry(df_planck_comp_run_moderate, :compressed, L"Compressed $\{\Delta_\star^2, n_\star\}$"),
+                corner_entry(df_planck_comp_curv_run_moderate, L"Compressed $\{\Delta_\star^2, n_\star, \alpha_\star\}$"; color = DEFAULT_COLORS[:compressed][:alternative], fill = false, linestyle = :dash),
+            ],
         ];
         showlegend = false, draw_order = [2, 3, 1], panel = 50, f = nothing, gs = GridLayout(f[1, 1], valign = :top)
     )
     corner_plot(
         "06-pairplot-primordial-compressed-comparison.pdf", primvars,
         [
-            scenario_entry(df_run_run_moderate_delta, :moderate, "EFT"),
-            scenario_entry(df_planck_comp_run_run_moderate, :compressed, L"Compressed $\{\Delta_\star^2, n_\star\}$"),
-            corner_entry(df_planck_comp_curv_run_run_moderate, L"Compressed $\{\Delta_\star^2, n_\star, \alpha_\star\}$"; color = DEFAULT_COLORS[:compressed][:alternative], fill = false, linestyle = :dash),
+            "Planck 2018 + 1D-Lyα (Moderate, mock)" => [
+                scenario_entry(df_run_run_moderate_delta, :moderate, "EFT"),
+                scenario_entry(df_planck_comp_run_run_moderate, :compressed, L"Compressed $\{\Delta_\star^2, n_\star\}$"),
+                corner_entry(df_planck_comp_curv_run_run_moderate, L"Compressed $\{\Delta_\star^2, n_\star, \alpha_\star\}$"; color = DEFAULT_COLORS[:compressed][:alternative], fill = false, linestyle = :dash),
+            ],
         ];
-        legend_cols = 3:4, legend_rows = 1:2, legend_kw = (; margin = (0, -15, 0, -25)), draw_order = [2, 3, 1], panel = 50, f = f, gs = GridLayout(f[1, 2], valign = :top)
+        legend_cols = 3:4, legend_rows = 1:2, legend_kw = (; margin = (0, -15, 0, -35)), draw_order = [2, 3, 1], panel = 50, f = f, gs = GridLayout(f[1, 2], valign = :top)
     )
 end
 

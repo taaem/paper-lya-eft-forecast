@@ -13,7 +13,6 @@ files=(
     ["results/05-delta-profile-forecast.pdf"]="fig-sec5-delta-profile-forecast.pdf"
     ["results/05-example-ps-suppression.pdf"]="fig-sec2-alphabetagammadelta-example.pdf"
     ["results/06-pairplot-primordial-run-run.pdf"]="fig-sec5-corner-runrun.pdf"
-    ["results/06-pairplot-primordial-compressed-comparison.pdf"]="fig-sec5-corner-runrun-primordial-compressed-comparison.pdf"
     ["results/06-pairplot-compressed.pdf"]="fig-sec5-compressed-forecast.pdf"
     ["results/06-run-run-corr.pdf"]="fig-sec5-corr-runrun.pdf"
     ["results/06-run-run-pca.pdf"]="fig-sec5-pca-runrun.pdf"

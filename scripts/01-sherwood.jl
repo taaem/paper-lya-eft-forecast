@@ -71,7 +71,7 @@ let
         f[1, 1];
         xlabel = L"k \quad \left[\mathrm{s}\,\mathrm{km}^{-1}\right]",
         ylabel = L"A(z)\; k \; P_{\mathrm{1D}}(k) / \pi",
-        limits = ((0.0, 0.03), (0.8e-2, 0.4)),
+        limits = ((0.0, 0.03), (0.8e-2, 0.8)),
         yscale = log10, yticks = LogTicks(-2:0), yminorticks = IntervalsBetween(9),
     )
     foreach(enumerate(zs)) do (i_z, z)
@@ -92,7 +92,7 @@ let
             color = zcolor(length(zs))[i_z], label, strokewidth = 0.4
         )
     end
-    axislegend(ax; position = :lt, merge = true, orientation = :horizontal, nbanks = 2)
+    axislegend(ax, "Sherwood"; position = :lt, merge = true, orientation = :horizontal, nbanks = 2)
     save(joinpath(resultdir, "01-sherwood-ps1d.pdf"), f)
     f
 end

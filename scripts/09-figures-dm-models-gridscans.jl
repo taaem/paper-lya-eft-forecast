@@ -145,7 +145,7 @@ end
 # %%
 # Combined figure per mock: α–δ for the current DESI covariance (left) and the forecast (right).
 # Both panels show all scenarios (colour), 68% (solid) and 95% (dashed) contours, Conservative filled.
-datasets = [L"𝚺_\mathrm{DESI}", L"%$forecast_factor \times 𝚺_\mathrm{DESI}"]
+datasets = [L"1.0\times𝚺_\text{DESI DR1}^\text{1D‐Lyα}", L"%$forecast_factor \times 𝚺_\text{DESI DR1}^\text{1D‐Lyα}"]
 foreach(enumerate(models)) do (i, model)
     f = Figure(size = (0.85 * PLOT_DEFAULT_WIDTH, 1.7 * PLOT_DEFAULT_HEIGHT))
 

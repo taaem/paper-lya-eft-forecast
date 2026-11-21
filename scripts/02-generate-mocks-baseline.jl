@@ -133,7 +133,7 @@ let
         )
     end
 
-    axislegend(ax1, L"Mock ($1\sigma$ DESI)"; position = :lt, orientation = :horizontal, nbanks = 2, merge = true, patchsize = (9, 9))
+    axislegend(ax1, L"Mock ($𝚺_\text{DESI DR1}^\text{1D‐Lyα}$)"; position = :lt, orientation = :horizontal, nbanks = 2, merge = true, patchsize = (9, 9))
 
     axislegend(
         ax1,
