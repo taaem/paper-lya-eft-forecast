@@ -126,7 +126,7 @@ function plot_βγ!(pos, results, m = nothing; legend = true)
     hlines!(ax, 0; ref...)
     vlines!(ax, 0; ref...)
     text!(ax, maximum(βs), 0; text = L"\Lambda\mathrm{CDM}", align = (:right, :bottom), offset = (-2, 0), fontsize = 8, color = (:black, 0.8))
-    text!(ax, 0, minimum(γs); text = "Constant suppression", align = (:left, :bottom), rotation = π / 2, offset = (0, 2), fontsize = 8, color = (:black, 0.8))
+    text!(ax, 0, minimum(γs); text = "Constant suppression", align = (:left, :bottom), rotation = π / 2, offset = (-0.8, 2), fontsize = 8, color = (:black, 0.8))
     truth = nothing
     !isnothing(m) && (truth = scatter!(ax, m.β, m.γ; color = colorschemes[:tol_vibrant][1], strokecolor = :black, strokewidth = 0.4, markersize = 6, marker = :star5, label = "Mock truth"))
     legend && axislegend(ax; position = :rb, padding = (2, 8, 2, 2))

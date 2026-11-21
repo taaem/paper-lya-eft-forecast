@@ -11,21 +11,21 @@ data_mock, _ = load_data(:MOCK, zs, datadir = datadir; k_cuts = (q_min, q_max));
 # %% Plot different scenarios
 function _add_datamarker(ax; add_arrow = true)
     data_spans = [extrema(data_mock.qs[i] * lrm.velocity_conversions[i]) for i in eachindex(zs)]
-    startpoint = Point2f(data_spans .|> first |> minimum, 3.5e-2)
-    endpoint = Point2f(data_spans .|> last |> maximum, 3.5e-2)
+    startpoint = Point2f(data_spans .|> first |> minimum, 3.8e-2)
+    endpoint = Point2f(data_spans .|> last |> maximum, 3.8e-2)
 
     if add_arrow
         annotation!(
             ax, [startpoint], [endpoint];
             text = [""],
             path = Ann.Paths.Line(),
-            style = Ann.Styles.WithText(
-                Ann.Styles.LineArrow(head = Ann.Arrows.Head(length = 5), tail = Ann.Arrows.Head(length = 5));
-                text = Makie.rich("Data"; color = (:black, 0.8)), fontsize = 8, offset = 1.0
-            ),
-            labelspace = :data,
-            shrink = (0.0, 0.0),
+            style = Ann.Styles.LineArrow(head = Ann.Arrows.Head(length = 5), tail = Ann.Arrows.Head(length = 5)),
+            labelspace = :data, shrink = (0.0, 0.0),
             color = (:black, 0.5), linewidth = 1
+        )
+        textlabel!(
+            ax, geomean([startpoint.data[1], endpoint.data[1]]), endpoint.data[2];
+            text = "1D-Lyα data", fontsize = 8, text_color = (:black, 0.8), strokewidth = 0, padding = (3, 3, 0, 0)
         )
     end
 
@@ -73,10 +73,10 @@ let
     end
 
     _add_datamarker(ax)
-    lab = (; fontsize = 9, align = (:center, :center), color = :black)
-    text!(ax, 1.2, 0.4; text = "Conservative", lab...)
-    text!(ax, 0.3, 0.13; text = "Moderate", lab...)
-    text!(ax, 2.0, 0.063; text = "Aggressive", lab...)
+    lab = (; fontsize = 9, text_color = :black, strokewidth = 0, padding = 0)
+    textlabel!(ax, 1.2, 0.4; text = "Conservative", lab..., background_color = lighten(DEFAULT_COLORS[:conservative][:contourf], CONTOUR_LIGHTENING))
+    textlabel!(ax, 0.3, 0.13; text = "Moderate", lab..., background_color = lighten(DEFAULT_COLORS[:moderate][:contourf], CONTOUR_LIGHTENING))
+    textlabel!(ax, 2.0, 0.062; text = "Aggressive", lab..., background_color = lighten(DEFAULT_COLORS[:aggressive][:contourf], CONTOUR_LIGHTENING))
 
     resize_to_layout!(f)
     save(joinpath(resultdir, "05-delta-profile.pdf"), f)
