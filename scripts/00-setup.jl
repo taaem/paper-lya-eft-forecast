@@ -341,7 +341,7 @@ end
 const PLOT_DEFAULT_WIDTH = 440
 const PLOT_DEFAULT_HEIGHT = 0.6 * PLOT_DEFAULT_WIDTH
 const PLOT_DEFAULT_COLORS = colorschemes[:tol_muted][[1, 7, 4, 8, 3, 5, 9, 2, 6]]
-const PLOT_EXCLUSION_PANEL = (; width = 190, height = 135)
+const PLOT_EXCLUSION_PANEL = (; width = 185, height = 135)
 const PLOT_DEFAULT_CORNER_PANEL = 80
 
 function mytheme(; fontsize = 11)
