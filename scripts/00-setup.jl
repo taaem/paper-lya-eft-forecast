@@ -25,6 +25,7 @@ using Turing
 using FlexiChains
 using StatsBase
 using Distributions
+using Contour
 # Calculations
 using ComponentArrays
 using CurveFit

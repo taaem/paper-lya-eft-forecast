@@ -66,9 +66,9 @@ let
     m_bf = (model | mle.params)()
     ps1deft = flux𝐏(data, m_bf; qs = qsplot)
 
-    f = Figure(size = (0.8 * PLOT_DEFAULT_WIDTH, 0.8 * PLOT_DEFAULT_HEIGHT))
+    f = Figure()
     ax = Makie.Axis(
-        f[1, 1];
+        f[1, 1]; PLOT_EXCLUSION_PANEL...,
         xlabel = L"k \quad \left[\mathrm{s}\,\mathrm{km}^{-1}\right]",
         ylabel = L"A(z)\; k \; P_{\mathrm{1D}}(k) / \pi",
         limits = ((0.0, 0.03), (0.8e-2, 0.8)),
@@ -92,7 +92,9 @@ let
             color = zcolor(length(zs))[i_z], label, strokewidth = 0.4
         )
     end
-    axislegend(ax, "Sherwood"; position = :lt, merge = true, orientation = :horizontal, nbanks = 2)
+    text!(ax, 0.97, 0.03; space = :relative, text = "Sherwood", align = (:right, :bottom))
+    axislegend(ax; position = :lt, merge = true, orientation = :horizontal, nbanks = 2)
+    resize_to_layout!(f)
     save(joinpath(resultdir, "01-sherwood-ps1d.pdf"), f)
     f
 end

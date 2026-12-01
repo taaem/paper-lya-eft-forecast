@@ -2,7 +2,7 @@
 
 julia_version = "1.13.4"
 manifest_format = "2.1"
-project_hash = "72bc888a7bb35abf25b3e6998bc7f1a8b3599629"
+project_hash = "77f6cfbcf980927b4b05cdcb07763010756cd2c5"
 
 [[deps.ADTypes]]
 deps = ["PrecompileTools"]

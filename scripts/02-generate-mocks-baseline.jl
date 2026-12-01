@@ -103,9 +103,9 @@ end
 # %% Plot of the mock 1D power spectrum
 @info "Create various plots..."
 let
-    f = Figure(size = (0.8 * PLOT_DEFAULT_WIDTH, 0.8 * PLOT_DEFAULT_HEIGHT))
+    f = Figure()
     ax1 = Makie.Axis(
-        f[1, 1];
+        f[1, 1]; PLOT_EXCLUSION_PANEL...,
         yscale = log10,
         xlabel = L"k \quad \left[\mathrm{s}\,\mathrm{km}^{-1}\right]",
         ylabel = L"k \; P_{\mathrm{1D}}(k) / \pi",
@@ -118,30 +118,33 @@ let
         label = L"z = %$(string(z))"
         lines!(
             ax1, qs[i_z], qs[i_z] .* ps1d_full[i_z] / π;
-            color = zcolor(length(zs))[i_z]
+            color = zcolor(length(zs))[i_z], linewidth = 1.0
         )
         lines!(
             ax1, qs[i_z], qs[i_z] .* ps1d_eft[i_z] / π;
-            color = zcolor(length(zs))[i_z], linestyle = :dot
+            color = zcolor(length(zs))[i_z], linestyle = :dot, linewidth = 1.0
         )
         errorbars!(
             ax1, data_mock.qs[i_z], data_mock.qs[i_z] .* data_mock.flux𝐏[i_z] / π, data_mock.qs[i_z] .* data_mock.σ[i_z] / π;
             color = :black, linewidth = 0.4, whiskerwidth = 1.5
         )
         scatter!(
-            ax1, data_mock.qs[i_z], data_mock.qs[i_z] .* data_mock.flux𝐏[i_z] / π; color = zcolor(length(zs))[i_z], markersize = 3, label, strokewidth = 0.4
+            ax1, data_mock.qs[i_z], data_mock.qs[i_z] .* data_mock.flux𝐏[i_z] / π; color = zcolor(length(zs))[i_z], markersize = 2.5, label, strokewidth = 0.4
         )
     end
 
-    axislegend(ax1, L"Mock ($𝚺_\text{DESI DR1}^\text{1D‐Lyα}$)"; position = :lt, orientation = :horizontal, nbanks = 2, merge = true, patchsize = (9, 9))
+    text!(ax1, 0.97, 0.03; space = :relative, text = L"Mock ($𝚺_\text{DESI DR1}^\text{1D‐Lyα}$)", align = (:right, :bottom))
+    axislegend(ax1, [MarkerElement(marker = :circle, color = zcolor(length(zs))[i], markersize = 5) for i in eachindex(zs)], [L"z = %$z" for z in zs]; position = :lt, orientation = :horizontal, nbanks = 2, merge = true, patchsize = (9, 9))
 
-    axislegend(
-        ax1,
+    Legend(
+        f[0, 1],
         [LineElement(), LineElement(linestyle = :dot)],
-        ["Full", "EFT only"], "Model";
-        nbanks = 1, position = :rt, orientation = :vertical
+        ["Full", "EFT only"];
+        orientation = :horizontal
     )
 
+    rowgap!(f.layout, 0.0)
+    resize_to_layout!(f)
     save("$resultdir/02-mock-ps1d.pdf", f)
     f
 end

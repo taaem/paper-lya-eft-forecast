@@ -64,7 +64,7 @@ function corner_plot(
     axis = something(axis, pairplot_axis(vars, (e.df for e in entries_vec)...))
     draw_order = something(draw_order, eachindex(entries_vec))
 
-    pairplot(
+    grid = pairplot(
         gs[1:n, 1:n],
         [fills(e.df[!, vars], e.contourfcolor, sigma) for e in entries_vec[draw_order], sigma in reverse(CONTOUR_SIGMAS) if e.fill]...,
         [outlines(e.df[!, vars], e.color; sigmas = e.fill ? [2] : [1, 2], e.textcolor, e.linecolor, e.linewidth, e.linestyle) for e in entries_vec]...,
@@ -72,6 +72,13 @@ function corner_plot(
         axis = axis,
         diagaxis = (; titlelineheight = 0.9),
     )
+    # don't hide ticks
+    for ax in filter(x -> x isa Makie.Axis, Makie.contents(grid))
+        isdiag = ax.xlabel[] == ax.ylabel[]
+        ax.xticksvisible = true
+        ax.yticksvisible = !isdiag
+        isdiag && (ax.yminorticksvisible = false)
+    end
 
     element(e) = e.fill ? PolyElement(color = e.contourfcolor, alpha = REFERENCE_ALPHA) : LineElement(color = e.linecolor, linestyle = e.linestyle)
 

@@ -114,7 +114,6 @@ results_βγ = map(scenarios) do (scenario, estimator)
     end
 end
 
-
 # @info "Running the DESI scan..."
 # desi_models = [
 #     merge(generate_model_params(MetalContaminants()), generate_model_params(HCDContaminants())),
@@ -135,3 +134,20 @@ end
 # %%
 @info "Saving results to $(joinpath(resultdir, "08-dm-mock-scan.jld2"))..."
 @save joinpath(resultdir, "08-dm-mock-scan.jld2") results_αδ = map(l1 -> map(l2 -> map(l3 -> LoopsInTheForest.slim.(l3), l2), l1), results_αδ) results_βγ = map(l1 -> map(l2 -> map(l3 -> LoopsInTheForest.slim.(l3), l2), l1), results_βγ) pg_αδ pg_βγ models scenarios αs δs βs γs β_wdm γ_wdm
+
+# Profile at the full truth (α, β, γ, δ) — same settings as the GridScans
+lp_truth = map(scenarios) do (scenario, estimator)
+    prior = prior_from_scenario.(scenario, params)
+    map(eachindex(models)) do i
+        map([data_mock, data_mock_forecast]) do data
+            LoopsInTheForest.profile(
+                data[i], m, models[i];
+                𝐏s1D = ps1d_raw[i], model_1D𝐏_args = (lrm,),
+                prior = prior[i], initial_params = params[i], maxiters = 10_000, estimator,
+                solver = NewtonTrustRegion(initial_delta = 0.01),
+                adtype = DI.SecondOrder(AutoForwardDiff(), AutoForwardDiff())
+            ).lp
+        end
+    end
+end
+@save joinpath(resultdir, "08-truth-lp.jld2") lp_truth

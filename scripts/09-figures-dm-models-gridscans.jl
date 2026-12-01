@@ -2,11 +2,41 @@
 include("00-setup.jl")
 @load joinpath(resultdir, "08-dm-mock-scan.jld2") results_αδ results_βγ pg_αδ pg_βγ models scenarios αs δs βs γs β_wdm γ_wdm
 
+@load joinpath(resultdir, "08-truth-lp.jld2") lp_truth
 # %%
 @info "Plotting results..."
 levels = [contour_sigma(n)^2 for n in CONTOUR_SIGMAS]
 
-function plot_αδ!(pos, results, m = nothing; legend = true)
+map([:moderate, :aggressive]) do scenario
+    dataset = ("current", "forecast")
+    threshold = 1
+    m = models[1]
+    open(joinpath(resultdir, "09-profiled-intervals-$scenario.txt"), "w") do io
+        map(enumerate(dataset)) do (i, d)
+            Δχ²αδ = -2(extract(results_αδ[scenario][1][i])[3] .- lp_truth[scenario][1][i])
+            Δχ²βγ = -2(extract(results_βγ[scenario][1][i])[3] .- lp_truth[scenario][1][i])
+
+            lsαδ = Contour.lines(Contour.contour(log.(αs), δs, Δχ²αδ, threshold))
+            lsβγ = Contour.lines(Contour.contour(βs, γs, Δχ²βγ, threshold))
+
+            αbound, δbound = let l = first(lsαδ)
+                x, y = Contour.coordinates(l)
+                (exp.((minimum(x), maximum(x))), (minimum(y), maximum(y)))
+            end
+            βbound, γbound = let l = first(lsβγ)
+                x, y = Contour.coordinates(l)
+                ((minimum(x), maximum(x)), (minimum(y), maximum(y)))
+            end
+
+            @info "Profiled Δχ² for $(scenario) mock case $i:" αbound δbound γbound βbound
+            for (p, (lo, hi)) in pairs((; α = αbound, δ = δbound, β = βbound, γ = γbound))
+                println(io, join((d, p, m[p], lo, hi, hi - m[p], m[p] - lo), '\t'))
+            end
+        end
+    end
+end;
+
+function plot_αδ!(pos, results, m = nothing; legend = true, lp_ref = nothing)
     g = GridLayout(pos)
     ax = Makie.Axis(
         g[1, 1];
@@ -31,9 +61,9 @@ function plot_αδ!(pos, results, m = nothing; legend = true)
 
     data = map(eachindex(scenarios)) do i
         x, y, lps = extract(results[i])
-        Δχ² = -2 .* (lps .- maximum(lps))
+        Δχ² = -2 .* (lps .- (isnothing(lp_ref) ? maximum(lps) : lp_ref[i]))
         Δχ² = imfilter(Δχ², Kernel.gaussian((1.0, 1.0)), "replicate")
-        Δχ² .-= minimum(Δχ²)
+        isnothing(lp_ref) && (Δχ² .-= minimum(Δχ²))
         x, y, Δχ² = let
             _x = logrange(extrema(1 ./ x)..., length = 500)
             # Log-spaced from the lower axis limit: 1 - δ = 0 would map to -Inf on the log axis and break contourf
@@ -78,7 +108,7 @@ end
 foreach(enumerate(models)) do (i, m)
     foreach(1:2) do j
         f = Figure(size = (0.6 * PLOT_DEFAULT_WIDTH, PLOT_DEFAULT_HEIGHT))
-        plot_αδ!(f[1, 1], map(r -> r[i][j], results_αδ), m)
+        plot_αδ!(f[1, 1], map(r -> r[i][j], results_αδ), m; lp_ref = map(l -> l[i][j], lp_truth))
         save("$resultdir/09-dm-mock-scan-αδ=$(m.δ)-$j.pdf", f; backend = CairoMakie, pt_per_unit = 1.0)
         display(f)
     end
@@ -86,7 +116,7 @@ end
 
 # %%
 
-function plot_βγ!(pos, results, m = nothing; legend = true)
+function plot_βγ!(pos, results, m = nothing; legend = true, lp_ref = nothing)
     g = GridLayout(pos)
     ax = Makie.Axis(
         g[1, 1];
@@ -97,9 +127,9 @@ function plot_βγ!(pos, results, m = nothing; legend = true)
 
     data = map(eachindex(scenarios)) do i
         x, y, lps = extract(results[i])
-        Δχ² = -2 .* (lps .- maximum(lps))
+        Δχ² = -2 .* (lps .- (isnothing(lp_ref) ? maximum(lps) : lp_ref[i]))
         Δχ² = imfilter(Δχ², Kernel.gaussian((1.0, 1.0)), "replicate")
-        Δχ² .-= minimum(Δχ²)
+        isnothing(lp_ref) && (Δχ² .-= minimum(Δχ²))
         x, y, Δχ² = let
             _x = range(extrema(x)..., length = 500)
             _y = range(extrema(y)..., length = 500)
@@ -136,7 +166,7 @@ end
 foreach(enumerate(models)) do (i, m)
     foreach(1:2) do j
         f = Figure(size = (0.6 * PLOT_DEFAULT_WIDTH, PLOT_DEFAULT_HEIGHT))
-        plot_βγ!(f[1, 1], map(r -> r[i][j], results_βγ), m)
+        plot_βγ!(f[1, 1], map(r -> r[i][j], results_βγ), m; lp_ref = map(l -> l[i][j], lp_truth))
         save("$resultdir/09-dm-mock-scan-βγ-δ=$(m.δ)-$j.pdf", f)
         display(f)
     end
