@@ -10,9 +10,9 @@ repository-code: "https://codeberg.org/taaem/paper-lya-eft-forecast"
 license:
   - MIT
   - CC-BY-4.0
-# TODO: add a single `identifiers` entry (Zenodo DOI) once this repository is archived
-# alongside the paper release. This repo is a one-time, frozen snapshot (no further
-# releases expected after submission), so only one DOI is needed here.
+# The release is hosted on Codeberg only (no Zenodo archive). The paper release is
+# identified by a git tag on the Codeberg repository; add the tag name as `version`
+# and the arXiv identifier under `preferred-citation` once available.
 #
 # Note: LoopsInTheForest.jl is developed and cited separately (see its own CITATION.cff)
 # since it may continue to evolve independently of this paper.

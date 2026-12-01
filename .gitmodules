@@ -1,3 +1,3 @@
 [submodule "LoopsInTheForest.jl"]
 	path = LoopsInTheForest.jl
-	url = ssh://git@codeberg.org/taaem/LoopsInTheForest.jl.git
+	url = https://codeberg.org/taaem/LoopsInTheForest.jl.git

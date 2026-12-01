@@ -12,6 +12,8 @@ This directory contains the entry-point scripts for the analysis pipeline. `00-s
 6. `05-figures-dm-models.jl`
 7. `06-figures-running.jl`
 8. `07-dm-compressed-constraints.jl`
+9. `08-dm-models-gridscans.jl`
+10. `09-figures-dm-models-gridscans.jl`
 
 ## Script Summary
 
@@ -91,8 +93,26 @@ Primary outputs:
 
 ### `07-dm-compressed-constraints.jl`
 
-Repeats the dark-matter suppression scan from `03-analysis-dm-models.jl` using the compressed Fisher matrix from `04-analysis-running.jl` instead of the full likelihood, and compares the resulting exclusion limits against the EFT-based result and the DESI covariance.
+Repeats the dark-matter suppression scan from `03-analysis-dm-models.jl` using the compressed Fisher matrix from `04-analysis-running.jl` instead of the full likelihood, and compares the resulting exclusion limits against the EFT-based result. It also produces grid contours comparing the EFT, compressed, and Gaussian-compressed constraints.
 
 Primary outputs:
 - `results/07-delta-profile-compressed-comparison.pdf`
-- `results/07-delta-profile-desi-compressed.pdf`
+- `results/07-grid-contours.pdf`
+
+### `08-dm-models-gridscans.jl`
+
+Generates shifted mock datasets for two dark-matter suppression models (`α = 1/2` with WDM-like `β`, `γ` and `δ = 0.7`, `0.8`) and performs profile-likelihood grid scans in the `α`–`δ` and `β`–`γ` planes for each prior scenario, using both current DESI-like and forecast (`scale_mock`) uncertainties. Also stores the log-posterior at the true model parameters as a reference.
+
+Primary outputs:
+- `results/08-mock-ps1d-0.7.pdf`, `results/08-mock-ps1d-0.8.pdf`
+- `results/08-dm-mock-scan.jld2` (not tracked in git because of its size)
+- `results/08-truth-lp.jld2`
+
+### `09-figures-dm-models-gridscans.jl`
+
+Plots the grid scans from `08-dm-models-gridscans.jl` as Δχ² contours relative to the truth reference, and extracts the profiled 1σ intervals for the moderate and aggressive scenarios. Requires `results/08-dm-mock-scan.jld2`, so `08-dm-models-gridscans.jl` must be run first.
+
+Primary outputs:
+- `results/09-profiled-intervals-moderate.txt`, `results/09-profiled-intervals-aggressive.txt`
+- `results/09-dm-mock-scan-αδ=<δ>-<j>.pdf`, `results/09-dm-mock-scan-βγ-δ=<δ>-<j>.pdf` (per model `δ` and dataset `j`: 1 = current, 2 = forecast)
+- `results/09-dm-mock-scan-combined-δ=<δ>.pdf`

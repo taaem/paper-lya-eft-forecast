@@ -29,7 +29,7 @@ Set `PythonCall.jl` to that interpreter before launching Julia, for example in `
 ENV["JULIA_PYTHONCALL_EXE"] = "/home/user/environments/classy_env/bin/python"
 ```
 
-Core packages used by the analysis include `PythonCall.jl`, `Turing.jl`, `ForwardDiff.jl`, `CairoMakie`, `PairPlots`, and the local `LoopsInTheForest.jl` package.
+Core packages used by the analysis include `PythonCall.jl`, `Turing.jl`, `ForwardDiff.jl`, `CairoMakie`, `Contour.jl`, `PairPlots`, and the local `LoopsInTheForest.jl` package.
 
 ## Repository Layout
 
@@ -66,8 +66,12 @@ The main analysis flow is:
 5. `scripts/05-figures-dm-models.jl`
 6. `scripts/06-figures-running.jl`
 7. `scripts/07-dm-compressed-constraints.jl`
+8. `scripts/08-dm-models-gridscans.jl`
+9. `scripts/09-figures-dm-models-gridscans.jl`
 
 `scripts/00-setup.jl` is a shared include used by the other scripts and is not normally run on its own.
+
+`results/08-dm-mock-scan.jld2` is not tracked in git because of its size, so `scripts/08-dm-models-gridscans.jl` must be run before `scripts/09-figures-dm-models-gridscans.jl`.
 
 ## Licensing
 
