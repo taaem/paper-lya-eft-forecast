@@ -21,7 +21,7 @@ using Pkg
 Pkg.instantiate()
 ```
 
-The Python package `classy` must be installed manually in a dedicated Python environment. It is not managed by this repository.
+The Python package `classy` must be installed manually in a dedicated Python environment. It is not managed by this repository. The results in this repository were produced with `classy` v3.4.2.
 
 Set `PythonCall.jl` to that interpreter before launching Julia, for example in `~/.julia/config/startup.jl`:
 
