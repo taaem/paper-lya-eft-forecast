@@ -16,9 +16,13 @@ date-released: "2026-12-01"
 # since it may continue to evolve independently of this paper.
 preferred-citation:
   type: article
-  title: "TODO: companion paper title"
+  title: What would it take to robustly identify deviations from cold dark matter in the Lyman-$\alpha$ forest?
   authors:
-    - family-names: "Klocke"
-      given-names: "Tim-Leon"
-      email: "t.l.klocke@fys.uio.no"
-  # TODO: fill in journal, year, volume, doi, and any co-authors once the paper is published.
+    - family-names: Klocke
+      given-names: Tim-Leon
+    - family-names: Bringmann
+      given-names: Torsten
+    - family-names: Garny
+      given-names: Mathias
+  year: 2026
+  url: https://arxiv.org/abs/2612.02564

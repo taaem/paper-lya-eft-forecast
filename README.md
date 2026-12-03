@@ -83,6 +83,15 @@ The main analysis flow is:
 
 If you use this repository in your research, please cite:
 ```bibtex
-TODO
+@article{Klocke:2026euo,
+    author = "Klocke, Tim-Leon and Bringmann, Torsten and Garny, Mathias",
+    title = "{What would it take to robustly identify deviations from cold dark matter in the Lyman-$α$ forest?}",
+    eprint = "2612.02564",
+    archivePrefix = "arXiv",
+    primaryClass = "astro-ph.CO",
+    reportNumber = "TUM-HEP-1623/26",
+    month = "12",
+    year = "2026"
+}
 ```
 See [`CITATION.cff`](CITATION.cff) for machine-readable citation metadata.
