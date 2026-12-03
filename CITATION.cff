@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use this repository, please cite it as below."
 type: software
-title: "lya-eft-forecast: a top-down EFT forecasting pipeline for the Lyman-\u03B1 forest 1D power spectrum"
+title: "lya-eft-forecast: a top-down EFT forecasting pipeline for the Lyman-α forest 1D power spectrum"
 authors:
   - family-names: "Klocke"
     given-names: "Tim-Leon"
@@ -16,7 +16,7 @@ date-released: "2026-12-01"
 # since it may continue to evolve independently of this paper.
 preferred-citation:
   type: generic
-  title: What would it take to robustly identify deviations from cold dark matter in the Lyman-\u03B1 forest?
+  title: What would it take to robustly identify deviations from cold dark matter in the Lyman-α forest?
   authors:
     - family-names: Klocke
       given-names: Tim-Leon
