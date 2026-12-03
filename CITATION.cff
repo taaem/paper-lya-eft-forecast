@@ -15,8 +15,8 @@ date-released: "2026-12-01"
 # Note: LoopsInTheForest.jl is developed and cited separately (see its own CITATION.cff)
 # since it may continue to evolve independently of this paper.
 preferred-citation:
-  type: article
-  title: What would it take to robustly identify deviations from cold dark matter in the Lyman-$\alpha$ forest?
+  type: generic
+  title: What would it take to robustly identify deviations from cold dark matter in the Lyman-\u03B1 forest?
   authors:
     - family-names: Klocke
       given-names: Tim-Leon
